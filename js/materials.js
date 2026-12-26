@@ -13,7 +13,6 @@ export const U = {
   uFlake: { value: 1 },
   uLeaf: { value: 1 },
   // baked house lighting: L1 spherical-harmonic probe volume + floor lightmap + room reflection probe
-  uGI: { value: 0 }, gi0: { value: null }, uLM: { value: null },
   uRoom: { value: null }, uRoomC: { value: new T3.Vector3() }, uRoomA: { value: new T3.Vector3(-10, 0, -7) }, uRoomB: { value: new T3.Vector3(10, 3, 14) }, uRoomOn: { value: 0 },
   uPlanar: { value: null }, uPlanarM: { value: new T3.Matrix4() }, uPlanarOn: { value: 0 },
   uFloorY: { value: 0 }, uUpD: { value: new T3.Vector3() }, uUpL: { value: new T3.Vector3() }, // the mansion: height of the floor in use, daylight and lamplight in its rooms
@@ -22,35 +21,28 @@ export const U = {
   uSeaA: { value: new T3.Vector3() }, uSeaAC: { value: new T3.Color(0) }, uSeaB: { value: new T3.Vector3() }, uSeaN: { value: 1 }, uSeaBC: { value: new T3.Color(0) }, // bright things mirrored in the sea: a firework and the wheel
   uRain: { value: 0 }, uCar: { value: new T3.Matrix4() }, // how wet it is outside; world -> car space for the drops on its glass
 };
-export const HOUSE = { x0: -46.2, x1: 46.2, z0: -7.2, z1: 14.2, h: 3 }, POOL = { x0: 16, x1: 40, z0: 6.4, z1: 12.1, y: -.12, deep: 1.7, cx: 28, cz: 9.25 };
+// the terrace pool of the mansion: base = the deck around it, y = the water line
+export const POOL = { x0: 27, x1: 41, z0: -4, z1: 4, base: 3.7, y: 3.58, deep: 1.7, cx: 34, cz: 0 }, WET = { x: 23, z: -8, w: 22, d: 16 };
 // extra per-program features can be switched off for weak phones
 // chosen in the settings sheet, or automatically for phones and tablets
 const wanted = (() => { try { return new URLSearchParams(location.search).get('q') || localStorage.getItem('quality') || 'auto'; } catch { return 'auto'; } })();
 export const QUAL = { low: wanted === 'low' || (wanted === 'auto' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) };
 const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const WORLD = /* glsl */`
-uniform float uGI, uRoomOn, uPlanarOn, uCauOn, uTime; uniform highp sampler3D gi0; uniform sampler2D uLM, uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL;
+uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL;
 vec3 gWP; float gWet = 0.0, gUnder = 0.0, gPud = 0.0;
 float wHash( vec2 p ){ return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float wNoise( vec2 p ){ vec2 i = floor( p ), u = fract( p ); u = u * u * ( 3.0 - 2.0 * u ); return mix( mix( wHash( i ), wHash( i + vec2( 1, 0 ) ), u.x ), mix( wHash( i + vec2( 0, 1 ) ), wHash( i + 1.0 ), u.x ), u.y ); }
-bool inHouse( vec3 p ){ return p.x > ${f1(HOUSE.x0)} && p.x < ${f1(HOUSE.x1)} && p.z > ${f1(HOUSE.z0)} && p.z < ${f1(HOUSE.z1)} && p.y < 3.2; }
 bool inUp( vec3 p ){ return abs( p.x ) < 22.22 && p.z > - 13.1 && p.z < 5.22 && p.y > 3.2 && p.y < 11.2; }
-  bool indoors( vec3 p ){ return inHouse( p ) || inUp( p ); }
+  bool indoors( vec3 p ){ return inUp( p ); }
   vec3 upE( vec3 p, vec3 n ){ // daylight fades away from the tall windows, lamps and coves fill the rest
     float w = exp( - max( 5.0 - p.z, 0.0 ) / 6.0 ) * ( 0.62 + 0.38 * n.z ) + 0.55 * exp( - max( 22.0 - abs( p.x ), 0.0 ) / 4.5 ) * ( 0.65 + 0.35 * n.x * sign( p.x ) ); float hall = abs( p.x ) < 6.0 ? 1.25 : 1.0;
     return uUpD * hall * ( 0.3 + 0.06 * n.y + w ) + uUpL * ( 0.78 + 0.16 * n.y + 0.06 * abs( n.x ) ); }
-  bool inPool( vec3 p ){ return p.x > ${f1(POOL.x0 - .02)} && p.x < ${f1(POOL.x1 + .02)} && p.z > ${f1(POOL.z0 - .02)} && p.z < ${f1(POOL.z1 + .02)}; }
-vec3 probeE( vec3 p, vec3 n ){ // irradiance from the baked L1 probes, pushed off the surface to avoid leaks
-  p += n * 0.35; vec3 u = vec3( ( p.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( p.y + 0.0 ) / 3.0, ( p.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} );
-  vec4 b = vec4( 0.886227, 1.023328 * n.y, 1.023328 * n.z, 1.023328 * n.x ), r, g, l;
-  float nz = float( textureSize( gi0, 0 ).z ) / 3.0; u.z = clamp( u.z * nz, 0.5, nz - 0.5 ) / ( nz * 3.0 ); // one volume holds the red, green and blue blocks
-  r = texture( gi0, u ); g = texture( gi0, u + vec3( 0.0, 0.0, 1.0 / 3.0 ) ); l = texture( gi0, u + vec3( 0.0, 0.0, 2.0 / 3.0 ) );
-  return max( vec3( dot( r, b ), dot( g, b ), dot( l, b ) ), vec3( 0.0 ) );
-}`;
+  bool inPool( vec3 p ){ return p.x > ${f1(POOL.x0 - .02)} && p.x < ${f1(POOL.x1 + .02)} && p.z > ${f1(POOL.z0 - .02)} && p.z < ${f1(POOL.z1 + .02)}; }`;
 const START = ext => /* glsl */`#include <clipping_planes_fragment>
   gWP = cameraPosition - ( vViewPosition * mat3( viewMatrix ) );
   ${ext.hole ? 'if ( inPool( gWP ) ) discard;' : ''}
-  ${ext.wall ? /* glsl */`if ( uCut.w > 0.0 && gWP.y - uCut.y > 0.55 && gWP.y - uCut.y < ( uCut.y > 1.0 ? 3.62 : 2.965 ) ) { // dither away walls between the camera and the player
+  ${ext.wall ? /* glsl */`if ( uCut.w > 0.0 && gWP.y - uCut.y > 0.55 && gWP.y - uCut.y < 3.62 ) { // dither away walls between the camera and the player
     vec2 a = cameraPosition.xz, d = uCut.xz - a; float t = clamp( dot( gWP.xz - a, d ) / dot( d, d ), 0.0, 1.0 ), r = length( gWP.xz - a - d * t );
     float along = dot( normalize( d ), uCut.xz - gWP.xz ), k = uCut.w * smoothstep( 1.75, 1.15, r ) * smoothstep( 0.1, 0.5, along ) * smoothstep( 0.55, 1.0, gWP.y - uCut.y );
     k = smoothstep( 0.12, 0.88, k ); if ( k * 1.02 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) + 0.01 ) discard; }` : ''}`;
@@ -60,9 +52,9 @@ const MICRO = /* glsl */`#include <roughnessmap_fragment>
     vec2 q = abs( vNormal.y ) > 2.0 ? gWP.xy : gWP.xz + gWP.y * vec2( 0.73, 0.41 );
     float fade = smoothstep( 14.0, 4.0, vViewPosition.z ), sm = wNoise( q * 2.3 ) * 0.6 + wNoise( q * 9.0 + 4.0 ) * 0.4, sc = smoothstep( 0.93, 1.0, wNoise( vec2( q.x * 160.0 + q.y * 40.0, q.y * 7.0 ) ) );
     roughnessFactor = clamp( roughnessFactor + ( ( sm - 0.45 ) * 0.22 + sc * 0.12 ) * fade * ( 1.0 - abs( roughnessFactor - 0.4 ) ), 0.03, 1.0 );
-    if ( gWP.x > 10.0 && gWP.z > 4.0 && gWP.y < 0.25 && uCauOn > 0.0 ) { gUnder = inPool( gWP ) ? step( gWP.y, ${f1(POOL.y)} ) : 0.0; gWet = max( gUnder, texture2D( uWet, vec2( ( gWP.x - 10.0 ) / 36.0, ( gWP.z - 4.0 ) / 10.0 ) ).r );
-      float pud = smoothstep( 0.25, 0.75, gWet + ( wNoise( q * 3.1 ) - 0.5 ) * 0.5 ) * step( 0.02, gWet ); gWet = pud; roughnessFactor = mix( roughnessFactor, 0.06, pud ); diffuseColor.rgb *= mix( 1.0, 0.62, pud ); }
-  }`;
+  }
+  if ( uCauOn > 0.0 && abs( gWP.x - ${f1(WET.x + WET.w / 2)} ) < ${f1(WET.w / 2)} && abs( gWP.z - ${f1(WET.z + WET.d / 2)} ) < ${f1(WET.d / 2)} && gWP.y > ${f1(POOL.base - 2.2)} && gWP.y < ${f1(POOL.base + .25)} ) { vec2 q = gWP.xz; gUnder = inPool( gWP ) ? step( gWP.y, ${f1(POOL.y)} ) : 0.0; gWet = max( gUnder, texture2D( uWet, ( gWP.xz - vec2( ${f1(WET.x)}, ${f1(WET.z)} ) ) / vec2( ${f1(WET.w)}, ${f1(WET.d)} ) ).r );
+      float pud = smoothstep( 0.25, 0.75, gWet + ( wNoise( q * 3.1 ) - 0.5 ) * 0.5 ) * step( 0.02, gWet ); gWet = pud; roughnessFactor = mix( roughnessFactor, 0.12, pud ); diffuseColor.rgb *= mix( 1.0, 0.66, pud ); }`;
 // rain outside: everything darkens, flat ground collects puddles, drops draw rings in them
 const WETG = /* glsl */`#include <metalnessmap_fragment>
   if ( uRain > 0.02 && ! indoors( gWP ) ) { vec3 gu = normalize( vNormal ) * mat3( viewMatrix ); float up = smoothstep( 0.4, 0.95, gu.y ); gPud = uRain * up * smoothstep( 0.44, 0.62, wNoise( gWP.xz * 0.35 ) * 0.7 + wNoise( gWP.xz * 1.7 ) * 0.3 ) * step( gWP.y, 0.4 );
@@ -72,11 +64,9 @@ const RINGS = /* glsl */`#include <emissivemap_fragment>
   if ( gPud > 0.05 ) { vec3 rn = vec3( 0.0 ); for ( int i = 0; i < 2; i ++ ) { vec2 g = gWP.xz * ( i == 0 ? 2.6 : 4.1 ) + float( i ) * 3.7, id = floor( g ); float t = fract( uTime * 0.9 + wHash( id ) ); vec2 q = fract( g ) - 0.5 - ( vec2( wHash( id + 1.3 ), wHash( id + 8.1 ) ) - 0.5 ) * 0.4; float d = length( q ), w = sin( ( d - t * 0.45 ) * 60.0 ) * smoothstep( 0.07, 0.0, abs( d - t * 0.45 ) ) * ( 1.0 - t ); rn.xz += q / max( d, 0.01 ) * w; }
     normal = normalize( mix( normal, normalize( vNormal ), gPud ) + mat3( viewMatrix ) * rn * 0.35 * gPud * smoothstep( 24.0, 8.0, vViewPosition.z ) ); }`;
 const GI = planar => /* glsl */`
-  bool upst = inUp( gWP ); if ( uGI > 0.0 && inHouse( gWP ) && gWP.y > -2.5 || upst ) {
+  if ( inUp( gWP ) ) {
     vec3 wn = normalize( normal * mat3( viewMatrix ) ), gn = normalize( vNormal * mat3( viewMatrix ) ); if ( ! gl_FrontFacing ) gn = - gn;
-    vec3 pp = vec3( gWP.x, max( gWP.y, 0.05 ), gWP.z ), E = upst ? upE( gWP, wn ) : probeE( pp, wn );
-    if ( ! upst && abs( gWP.y ) < 0.07 && gn.y > 0.9 ) { vec3 L = texture2D( uLM, vec2( ( gWP.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( gWP.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} ) ).rgb; E = L * L * 8.0; }
-    if ( ! upst ) E *= uGI; irradiance = E; iblIrradiance = vec3( 0.0 );
+    vec3 E = upE( gWP, wn ); irradiance = E; iblIrradiance = vec3( 0.0 );
     #ifdef USE_ENVMAP
     if ( uRoomOn > 0.5 ) { vec3 R = normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) );
       // parallax-correct the room probe against the room box
@@ -92,12 +82,12 @@ const GI = planar => /* glsl */`
     #endif
   }
   #include <lights_fragment_end>
-  if ( uCauOn > 0.0 && gWP.x > 10.0 && gWP.z > 4.0 && gWP.z < 14.0 && gWP.x < 46.0 ) {
+  if ( uCauOn > 0.0 && gWP.x > ${f1(POOL.x0 - 6)} && gWP.x < ${f1(POOL.x1 + 5)} && abs( gWP.z ) < 9.0 && gWP.y > ${f1(POOL.base - 2.2)} ) {
     if ( gUnder > 0.5 || ( gWP.y < ${f1(POOL.y)} && inPool( gWP ) ) ) { // sunlight focused by the moving surface
       float dep = ${f1(POOL.y)} - gWP.y; vec2 s = gWP.xz + uSunW.xz / max( uSunW.y, 0.3 ) * dep * 0.62; vec2 u = ( s - vec2( ${f1(POOL.x0)}, ${f1(POOL.z0)} ) ) / vec2( ${f1(POOL.x1 - POOL.x0)}, ${f1(POOL.z1 - POOL.z0)} );
       vec3 c = vec3( texture2D( uCau, u + 0.0012 ).r, texture2D( uCau, u ).r, texture2D( uCau, u - 0.0012 ).r );
-      reflectedLight.directDiffuse += c * uSunC * uCauOn * 0.30 * exp( - dep * 0.35 ) * diffuseColor.rgb * ( 0.45 + 0.55 * abs( ( normal * mat3( viewMatrix ) ).y ) );
-    } else if ( gWP.y > 0.1 ) { vec2 u = vec2( gWP.x * 0.036 + gWP.z * 0.06, gWP.y * 0.16 + gWP.z * 0.05 + gWP.x * 0.013 ); reflectedLight.directDiffuse += max( texture2D( uCau, u ).r - 0.95, 0.0 ) * uSunC * uCauOn * 0.022 * smoothstep( 8.0, 1.0, abs( gWP.z - ${f1(POOL.cz)} ) ) * diffuseColor.rgb; }
+      reflectedLight.directDiffuse += max( c - 0.55, vec3( - 0.3 ) ) * uSunC * uCauOn * 0.24 * exp( - dep * 0.35 ) * diffuseColor.rgb * ( 0.45 + 0.55 * abs( ( normal * mat3( viewMatrix ) ).y ) );
+    } else if ( gWP.y > ${f1(POOL.base + .1)} ) { vec2 u = vec2( gWP.x * 0.036 + gWP.z * 0.06, gWP.y * 0.16 + gWP.z * 0.05 + gWP.x * 0.013 ); reflectedLight.directDiffuse += max( texture2D( uCau, u ).r - 0.95, 0.0 ) * uSunC * uCauOn * 0.022 * smoothstep( 8.0, 1.0, abs( gWP.z - ${f1(POOL.cz)} ) ) * diffuseColor.rgb; }
   }`;
 
 const ARGS = 'const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight';
@@ -130,10 +120,10 @@ const dropsPatch = f => f.replace('#include <normal_fragment_maps>', /* glsl */`
     normal = normalize( normal + mat3( viewMatrix ) * vec3( sl.x, 0.0, sl.y ) * 0.55 ); diffuseColor.a = mix( diffuseColor.a, 0.5, bead * 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.23, 0.26 ), bead * ( 0.35 + 0.65 * smoothstep( 0.1, 0.9, length( sl ) ) ) ); }`);
 
 // the sea: rolling swell and ripples in the normal, colour from depth, a foam line that runs up the beach and streaks of coloured light at night
-const seaPatch = f => f.replace('bool inHouse(', `
+const seaPatch = f => f.replace('bool inUp(', `
 uniform float uSeaN; uniform vec3 uSeaA, uSeaAC, uSeaB, uSeaBC; float gFoam = 0.0; vec3 gSea = vec3( 0.0 );
 vec2 seaG( vec2 p, float t ) { vec2 g = vec2( 0.0 ); g += vec2( 0.9, 0.35 ) * cos( dot( p, vec2( 0.9, 0.35 ) ) * 0.55 + t * 0.9 ) * 0.045; g += vec2( 0.6, -0.8 ) * cos( dot( p, vec2( 0.6, -0.8 ) ) * 1.1 + t * 1.3 ) * 0.04; float e = 0.06; vec2 a = p * 1.7 + vec2( t * 0.55, t * 0.2 ), b = p * 4.3 - vec2( t * 0.5, t * 0.7 ); float n0 = wNoise( a ), m0 = wNoise( b ); g += vec2( wNoise( a + vec2( e, 0.0 ) ) - n0, wNoise( a + vec2( 0.0, e ) ) - n0 ) * 1.7; g += vec2( wNoise( b + vec2( e, 0.0 ) ) - m0, wNoise( b + vec2( 0.0, e ) ) - m0 ) * 1.0; return g; }
-bool inHouse(`)
+bool inUp(`)
   .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { vec2 p = gWP.xz; float dist = vViewPosition.z, k = 1.0 / ( 1.0 + max( dist, 0.0 ) * 0.035 ); vec2 g = seaG( p, uTime ) * mix( 0.45, 1.9, k ); normal = normalize( mat3( viewMatrix ) * normalize( vec3( -g.x, 1.0, -g.y ) ) );
   float edge = p.x - 229.6 - 1.5 * sin( uTime * 0.42 + p.y * 0.05 ) - 0.9 * wNoise( vec2( p.y * 0.35, uTime * 0.25 ) ), deep = smoothstep( 0.0, 30.0, p.x - 231.0 );
@@ -194,7 +184,11 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   const head = o.kind === 'head'; Object.assign(shader.uniforms, o.u, { tPore: { value: poreTex() } });
   if (o.kind === 'body') shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBd = position;');
   if (head) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vHd = position.z;');
-  if (o.sway) { shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uSwayA, uSwayB; uniform float uTime;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+  if (o.kind === 'cloth') shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uCl[56]; uniform vec4 uClo;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+  if ( _sway > 0.0 && uClo.z > 0.0 ) { float a = fract( atan( position.x, 0.055 - position.y ) / 6.2831853 + 1.0 ) * 14.0, f = fract( a ), d = clamp( ( uClo.x - position.z ) / ( uClo.x - uClo.y ), 0.0, 1.0 ) * 4.0; int i = int( a ) % 14, k = ( i + 1 ) % 14, j = int( min( d, 3.999 ) ); d -= float( j ); f = f * f * ( 3.0 - 2.0 * f );
+    vec3 o = mix( uCl[ i * 4 + j ], uCl[ k * 4 + j ], f ) * d; if ( j > 0 ) o += mix( uCl[ i * 4 + j - 1 ], uCl[ k * 4 + j - 1 ], f ) * ( 1.0 - d );
+    mvPosition.xyz += ( viewMatrix * vec4( o * _sway, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }`);
+  else if (o.sway) { shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uSwayA, uSwayB; uniform float uTime;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
   { float s = _sway > 1.001 ? _sway - 1.002 : _sway; vec3 o = mix( uSwayA, uSwayB, s ) * s; o.xz += vec2( sin( uTime * 1.7 + position.z * 14.0 ), cos( uTime * 1.3 + position.x * 17.0 ) ) * 0.004 * s; mvPosition.xyz += ( viewMatrix * vec4( o, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }`); }
   f = f.replace('#include <common>', /* glsl */`#include <common>
   uniform sampler2D tPore; uniform float uWetMe; float gSkin = 0.0, gHair = 0.0, gEye = 0.0, gThin = 0.0, gStrand = 0.0;

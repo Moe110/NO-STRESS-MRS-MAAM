@@ -61,7 +61,8 @@ function updateLights() {
 const fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsQuad = new T.Mesh(new T.BufferGeometry(), null), fsScene = new T.Scene();
 fsQuad.geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); fsQuad.frustumCulled = false; fsScene.add(fsQuad);
 const FV = 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4( position.xy, 0., 1. ); }';
-export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FV, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, precision: QUAL.low && !/tDepth|sampler3D/.test(fragmentShader) ? 'mediump' : 'highp', ...x });
+// (never set `precision` on a material: three.js then uses it for every later material that does not set its own, and compiles the whole world twice)
+export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FV, fragmentShader: (QUAL.low && !/tDepth|sampler3D/.test(fragmentShader) ? 'precision mediump float;\n' : '') + 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...x });
 export function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
 const rt = (type = T.HalfFloatType, o = {}) => new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
 
@@ -95,10 +96,11 @@ uniform vec3 cam, sunDir, sunCol, skyCol; uniform float time, rays, sunI, frame;
 uniform sampler3D nz; uniform vec4 sP[${NS}], sQ[${NS}]; uniform int sN;
 bool inside( vec3 c ){ return all( greaterThan( c, vec3( .004 ) ) ) && all( lessThan( c, vec3( .996 ) ) ); }
 float sun( vec3 p ){
-  vec3 c = ( sM[0] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .0006, unpackRGBAToDepth( texture2D( sm0, c.xy ) ) );
-  c = ( sM[1] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .001, unpackRGBAToDepth( texture2D( sm1, c.xy ) ) );
-  c = ( sM[2] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .0015, unpackRGBAToDepth( texture2D( sm2, c.xy ) ) );
-  return 1.;
+  float l = 1.; vec3 c = ( sM[0] * vec4( p, 1. ) ).xyz, d = ( sM[1] * vec4( p, 1. ) ).xyz, e = ( sM[2] * vec4( p, 1. ) ).xyz;
+  if ( inside( c ) ) l = step( c.z - .0006, unpackRGBAToDepth( textureLod( sm0, c.xy, 0. ) ) );
+  else if ( inside( d ) ) l = step( d.z - .001, unpackRGBAToDepth( textureLod( sm1, d.xy, 0. ) ) );
+  else if ( inside( e ) ) l = step( e.z - .0015, unpackRGBAToDepth( textureLod( sm2, e.xy, 0. ) ) );
+  return l;
 }
 float hg( float c, float g ){ return ( 1. - g * g ) / ( 12.566 * pow( 1. + g * g - 2. * g * c, 1.5 ) ); }
 float smokeD( vec3 p, vec4 P, vec4 Q ){
@@ -286,17 +288,17 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.45 : 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
-  renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh'; W = renderer.domElement.width; H = renderer.domElement.height;
+  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.45 : 1.5), nw = Math.max(2, cw * s | 0), nh = Math.max(2, ch * s | 0); if (nw === W && nh === H) return;
+  renderer.setPixelRatio(1); renderer.setSize(nw, nh, false); W = nw; H = nh;
   [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
   resU.value.set(W, H); finM.uniforms.px.value.set(1 / W, 1 / H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); csm.updateFrustums();
+  camera.aspect = cw / ch; camera.updateProjectionMatrix(); csm.updateFrustums();
 }
 const fixed = qs.has('fixed'); let slow = 0, fast = 0, tier = 0; gfx.auto = true;
 // when lowering the resolution is not enough, give up the most expensive effects one step at a time
-const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }); first = true; }, () => { FX.smoke = FX.bloom = 0; }];
+const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; if (!QUAL.low) csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }), first = true; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }];
 // thermal guard: a phone that was fast and slowly gets slower is heating up, so ask less of it before it throttles hard
-let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0;
+let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0; gfx.far = 1;
 function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } gfx.scale = Math.max(.5, gfx.scale * .85); if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; resize(); } }
 function adapt(ms) {
   if (!fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
@@ -313,7 +315,7 @@ gfx.render = (dt, now) => {
   camera.updateMatrixWorld(); updateLights();
   // cascades: nearest every frame, the wide ones alternate
   csm.update(); csm.getExtendedBreaks(U.CSM_cascades.value); U.cameraNear.value = camera.near; U.shadowFar.value = Math.min(camera.far, csm.maxFar);
-  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if ((i === 0 && (!gfx.lazy || fr & 1)) || first || fr % (gfx.indoor ? 9 : 3) === i) l.shadow.needsUpdate = true; });
+  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (first || (QUAL.low ? [0, 1, 0, 2][fr & 3] === i : (i === 0 && (!gfx.lazy || fr & 1)) || fr % (gfx.indoor ? 9 : 3) === i)) l.shadow.needsUpdate = true; });
   renderer.shadowMap.needsUpdate = true;
   U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
   U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : gfx.sunI);
@@ -349,7 +351,7 @@ gfx.programs = () => renderer.info.programs.map(p => p.name + '|' + p.cacheKey);
 gfx.compile = async progress => {
   if (gfx.hero) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
   const vis = []; scene.traverse(o => { if (!o.visible) { vis.push(o); o.visible = true; } }); csm.lights.forEach(l => { l.castShadow = true; }); renderer.setRenderTarget(rtScene);
-  const mats = renderer.compile(scene, camera); vis.forEach(o => { o.visible = false; }); renderer.setRenderTarget(null); const total = mats.size; let left = [...mats];
+  scene.traverse(o => { const m = o.material; if (m && m.transparent && m.side === T.DoubleSide) m.forceSinglePass = true; }); const mats = renderer.compile(scene, camera); vis.forEach(o => { o.visible = false; }); renderer.setRenderTarget(null); const total = mats.size; let left = [...mats];
   for (const t0 = performance.now(); left.length && performance.now() - t0 < 60000;) { await new Promise(r => setTimeout(r, 30)); left = left.filter(m => { const p = renderer.properties.get(m).currentProgram; return p && !p.isReady(); }); progress?.(1 - left.length / total); }
 };
 // draw everything once, unculled, so all shaders are compiled behind the loading screen
@@ -358,6 +360,6 @@ gfx.warm = async () => {
   scene.traverse(o => { if (o.isMesh && o.frustumCulled) { back.push(o); o.frustumCulled = false; } });
   const tick = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   await tick(3); gfx.warming = false; back.forEach(o => { o.frustumCulled = true; });
-  for (let i = 0, t = performance.now(), good = 0; i < 200 && good < 8; i++) { await tick(1); const n = performance.now(); good = n - t < 45 ? good + 1 : 0; t = n; }
+  for (let t0 = performance.now(), t = t0, was = 1e4, good = 0; good < 8 && t - t0 < 2500;) { await tick(1); const n = performance.now(), d = n - t; good = d < 45 || d < was * 1.4 ? good + 1 : 0; was = d; t = n; } // steady, not fast: a slow chip never gets under a fixed limit
   gfx.frameMs = 16; slow = fast = 0;
 };

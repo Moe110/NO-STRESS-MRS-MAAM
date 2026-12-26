@@ -1,10 +1,9 @@
-// The mansion on top of the garden level: a brick and limestone house with a terrace, two furnished floors and a sweeping staircase.
-// The old single-storey house becomes the lower level with the indoor pool, so nothing in it had to move.
+// The mansion: a brick and limestone house on a solid stone base, with a terrace, a pool to swim in, two furnished floors and a sweeping staircase.
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, gfx, vLight } from './gfx.js';
-import { U, QUAL, scanMat, register } from './materials.js';
-import { addWater } from './water.js';
+import { U, QUAL, POOL, scanMat, register } from './materials.js';
+import { inPool, bed } from './pool.js';
 import { place, roomProps } from './house.js';
 import { scatter } from './assets.js';
 import { paint, deckAt } from './city.js';
@@ -24,16 +23,18 @@ const surfs = []; let nS = 0, solidAt = 0;
 function sample(x, z) { nS = 0; solidAt = 0; const ax = Math.abs(x);
   if (Math.abs(ax - XS) < SW && z >= SZ0 && z < SZ1) { const h = F1 - Math.ceil((z - SZ0) / (SZ1 - SZ0) * NS) / NS * F1; surfs[nS++] = h; solidAt = h; return; }
   if (ax > 46 || z >= SZ0) return; if (z < (ax < X + .3 ? ZB - .2 : -7)) return;
+  if (inPool(x, z)) { surfs[nS++] = bed(x, z); return; }
   let h = F1; if (x > PIT[0] && x < PIT[2] && z > PIT[1] && z < PIT[3]) { const d = Math.min(x - PIT[0], PIT[2] - x, z - PIT[1], PIT[3] - z); h -= d < .32 ? .15 : d < .64 ? .3 : .45; } surfs[nS++] = h;
   if (z > ZF + 1.15 || ax > X + .1) return;
   if (ax >= 6) { if (z < ZF || ax > 7.7 && ax < 14.5) surfs[nS++] = F2; return; }
   const t = arc(x, z); if (t >= 0) { surfs[nS++] = F1 + (F2 - F1) * Math.ceil(t * AN) / AN; return; } const r = Math.hypot(ax, z - AC); if (z < -4.6 || r > R0 && r < R1 && z < AC && Math.atan2(z - AC, ax) <= A1) surfs[nS++] = F2; }
 // the highest surface that can be reached from height y, or null when there is none
 export function floorAt(x, z, y) { if (z > 30) return y > 2 ? deckAt(x, z, y) : null; sample(x, z); let g = null; for (let i = 0; i < nS; i++) { const h = surfs[i]; if (h <= y + .46 && (g === null || h > g)) g = h; } return g; }
-const cols = []; // solid things with a height range
-export const col = (x, z, w, d, y0 = F1, h = 1.2, pad = .2) => { const c = { x1: x - w / 2 - pad, x2: x + w / 2 + pad, z1: z - d / 2 - pad, z2: z + d / 2 + pad, y0, y1: y0 + h }; cols.push(c); return c; };
-export function blocked2(x, z, pad, y) { if (z > 30) return false; sample(x, z); let g = null; for (let i = 0; i < nS; i++) { const h = surfs[i]; if (h > y + .46) { if (h < y + 1.75 || h === solidAt) return true; } else if (g === null || h > g) g = h; }
-  if (y > 2.6 && (g === null || g < y - .5)) return true; if (y < .5 && solidAt && g === null) return true; const p = (pad || 0); for (const c of cols) if (y + .3 < c.y1 && y + 1.5 > c.y0 && x > c.x1 - p && x < c.x2 + p && z > c.z1 - p && z < c.z2 + p) return true; return false; }
+export const cols = []; // solid things with a height range
+export const col = (x, z, w, d, y0 = F1, h = 1.2, pad = .2) => { const c = { x1: x - w / 2 - pad, x2: x + w / 2 + pad, z1: z - d / 2 - pad, z2: z + d / 2 + pad, y0, y1: y0 + h, trim: pad }; cols.push(c); return c; };
+// true where there is no floor to stand on: drops, storeys overhead and the stone base (boxes live in physics.js)
+export function edge2(x, z, y) { if (z > 30) return false; sample(x, z); let g = null; for (let i = 0; i < nS; i++) { const h = surfs[i]; if (h > y + .46) { if (h < y + 1.75 || h === solidAt) return true; } else if (g === null || h > g) g = h; }
+  if (y > 2.6 && (g === null || g < y - .5 && !inPool(x, z))) return true; if (y < F1 - .6 && z < 14.3 && Math.abs(x) < 46.6 && !inPool(x, z)) return true; if (y < .5 && solidAt && g === null) return true; return false; }
 export const inMansion = (x, y, z) => y > 3.1 && Math.abs(x) < X + .05 && z > ZB - .1 && z < ZF + .2;
 export const roomAt2 = (x, y, z) => (inMansion(x, y, z) ? ROOMS2.find(r => y > r.y0 - .7 && y < r.y1 - .6 && x >= r[1] && x <= r[3] && z >= r[2] - .2 && z <= r[4] + .25) || ROOMS2[0] : null);
 
@@ -78,7 +79,7 @@ export function buildMansion(cityMats) {
         for (let i = 0; i <= 6; i++) ex.box(dark, x, y, o.z - o.w / 2 + i * o.w / 6, .09, o.h, .06, 0x2a2c30); for (const q of [0, o.h - .07]) ex.box(dark, x, y + q, o.z, .1, .07, o.w, 0x2a2c30); for (let i = 0; i < 6; i++) { const z = o.z - o.w / 2 + (i + .5) * o.w / 6; if (i === 4) continue; ex.box(glass, x, y + .05, z, .015, o.h - .1, o.w / 6 - .06); col(x, z, .2, o.w / 6, F1, 3, .15); } continue; }
       for (const q of [-1, 0, 1]) ex.box(white, x, y, o.z + q * (o.w / 2 - .03), .08, o.h - (q ? (o.arch || 0) : 0), .06, 0xf7f4ec); for (const q of [0, .45, o.arch ? .82 : .96]) ex.box(white, x, y + o.h * q, o.z, .07, .05, o.w, 0xf7f4ec); ex.box(glass, x, y, o.z, .012, o.h, o.w); ex.box(lime, x + s * .16, y - .12, o.z, .3, .12, o.w + .5, LIME); }
   ex.add(brick, slab(2 * X + .6, C2 + .4 - F1, .25), -X - .3, F1, ZB - .35, {}); ex.box(ash, 0, 0, (ZB - 7.2) / 2 - .1, 2 * X + 1, F1 - .02, 7.2 + ZB > 0 ? 1 : -7.2 - ZB + .7); ex.box(ash, 0, C2 + .02, (ZF + ZB) / 2, 2 * X, .3, ZF - ZB, 0x8a8a8a);
-  col(-X - .15, (ZF + ZB) / 2, .3, ZF - ZB, F1, 9, .1); col(0, ZB - .2, 2 * X, .3, F1, 9, .1); for (const [za, zb] of [[ZB, -5.8], [3.95, ZF + .3]]) col(X + .15, (za + zb) / 2, .3, zb - za, F1, 3.6, .1); col(X + .15, -4, .3, 18, F2, 3.6, .1);
+  col(-X - .15, (ZF + ZB) / 2, .3, ZF - ZB, F1, 9, .1); col(0, ZB - .15, 2 * X, .3, F1, 9, .1); for (const [za, zb] of [[ZB, -5.8], [3.95, ZF + .3]]) col(X + .15, (za + zb) / 2, .3, zb - za, F1, 3.6, .1); col(X + .15, -4, .3, 18, F2, 3.6, .1);
   const fcol = (f, gaps) => { let a = -X; for (const [g0, g1] of [...gaps, [X, X]]) { if (g0 > a) col((a + g0) / 2, ZF + .35, g0 - a, .5, f, 3.6, .06); a = g1; } }; fcol(F1, FR.filter(o => o.door).map(o => [o.c - o.w / 2 + .05, o.c + o.w / 2 - .05]).sort((a, b) => a[0] - b[0])); fcol(F2, [-12.8, -9.4, 9.4, 12.8].map(c => [c - .8, c + .8]));
   /* ---- balconies ---- */
   const railing = (pts, y, b = ex, h = 1.0, step = .13) => { for (let i = 0; i < pts.length - 1; i++) { const [a, c] = [pts[i], pts[i + 1]], L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.round(L / step)); for (const q of [.1, h]) b.bar(dark, [a[0], y + q, a[1]], [c[0], y + q, c[1]], q === h ? .022 : .012, 0x23252a, { seg: 6 }); for (let k = 0; k <= n; k++) b.bar(dark, [a[0] + (c[0] - a[0]) * k / n, y + .1, a[1] + (c[1] - a[1]) * k / n], [a[0] + (c[0] - a[0]) * k / n, y + h, a[1] + (c[1] - a[1]) * k / n], .008, 0x23252a, { seg: 4, still: 1 }); } };
@@ -89,6 +90,10 @@ export function buildMansion(cityMats) {
   { const sh = new T.Shape([[-46.2, -14.3], [46.2, -14.3], [46.2, 7.3], [22.2, 7.3], [22.2, -4.95], [-22.2, -4.95], [-22.2, 7.3], [-46.2, 7.3]].map(p => new T.Vector2(...p))); const hole = new T.Path([[27, 4], [27, -4], [41, -4], [41, 4]].map(p => new T.Vector2(...p))); sh.holes.push(hole); const g = new T.ExtrudeGeometry(sh, { depth: .42, bevelEnabled: false }); g.rotateX(-PI / 2); tr.add(pav, g, 0, F1 - .42, 0, { c: 0xe9dfcc }); }
   tr.box(lime, 0, F1 - .55, 14.32, 92.6, .3, .3, 0xf0e7d6); tr.box(ash, 0, 2.62, 14.2, 92.5, F1 - 2.62 - .4, .24, 0xfffaf0); for (const s of [-1, 1]) { tr.box(ash, s * 46.35, 0, 3.5, .3, F1 - .1, 21.8, 0xfffaf0); tr.box(ash, s * 23.75, 0, 14.22, 44.9, .52, .26, 0xfffaf0); }
   { const wx = [0]; for (let x = -45; x <= 45; x += 3.75) if (Math.abs(x) > 1.6) wx.push(x); wx.sort((a, b) => a - b); const L = [-47.55, ...wx, 47.55]; for (let i = 0; i < L.length - 1; i++) { const a = L[i] + 1.36, b = L[i + 1] - 1.36; if (b - a < .3) continue; tr.box(ash, (a + b) / 2, .5, 14.24, b - a, 2.15, .32, 0xfffaf0); } }
+  // the base is solid stone: tall lattice windows are set into it as blind niches, the front door leads up to the foyer
+  { const gl = mat(.06, .55), fr = mat(.45, .3), wx = []; for (let x = -45; x <= 45; x += 3.75) if (Math.abs(x) > 1.6) wx.push(x); tr.box(ash, 0, 0, 13.7, 92.4, F1 - .5, .3, 0xd8cfbf); tr.box(ash, 0, 0, -7, 92.4, F1 - .5, .3, 0xfffaf0); const lit = glow(0xffcf8a, 0); night.push([lit, .5]);
+    for (const x of wx) { tr.box(gl, x, .5, 13.88, 2.7, 2.12, .03, 0x141b22); tr.box(lit, x, .52, 13.9, 2.62, .5, .012, 0, { still: 1 }); for (const y of [.5, 1.2, 1.9, 2.56]) tr.box(fr, x, y, 13.93, 2.7, .055, .08, 0x24262b); for (const q of [-1.32, -.66, 0, .66, 1.32]) tr.box(fr, x + q, .5, 13.93, .05, 2.12, .08, 0x24262b); }
+    for (const s of [-1, 1]) { tr.box(wood, s * .52, .04, 13.95, 1.0, 2.5, .09, 0x5a3420, { r: .015 }); for (const [y, h] of [[.22, .78], [1.12, 1.24]]) { tr.box(wood, s * .52, y, 14.005, .72, h, .03, 0x6b4028, { r: .012 }); } tr.bar(brass, [s * .12, 1.0, 14.08], [s * .12, 1.55, 14.08], .016, 0xb08d4a, { seg: 8 }); tr.box(lime, s * 1.18, 0, 14.05, .3, 2.75, .3, 0xeee4d2); } tr.box(lime, 0, 2.62, 14.05, 2.7, .3, .34, 0xf6efe0); tr.box(lime, 0, 0, 14.65, 2.8, .05, 1.2, 0xe6dac4); }
   const post = (x, z) => { tr.box(lime, x, F1, z, .52, .95, .52, 0xeee4d2); tr.box(lime, x, F1 + .95, z, .64, .1, .64, 0xf6efe0); }, railT = (a, b) => { for (const h of [.35, .62, .9]) tr.bar(dark, [a[0], F1 + h, a[1]], [b[0], F1 + h, b[1]], h > .8 ? .022 : .009, 0x3a3d42, { seg: 6 }); };
   { const xs = [-45.9, -40.5, -35, -30, -25.6, -22.4, -17.6, -12.6, -7.6, -2.6, 2.6, 7.6, 12.6, 17.6, 22.4, 25.6, 30, 35, 40.5, 45.9]; xs.forEach((x, i) => { post(x, 14); if (i && Math.abs(x + xs[i - 1]) !== 48 && !(Math.abs(Math.abs(x) - 24) < 1.7 && Math.abs(Math.abs(xs[i - 1]) - 24) < 1.7)) railT([xs[i - 1], 14], [x, 14]); }); for (const s of [-1, 1]) { for (const z of [9, 4, -1, -6.8]) { post(s * 45.9, z); railT([s * 45.9, z], [s * 45.9, z + 5]); } for (const x of [40.5, 35, 30, 25]) { post(s * x, -6.8); railT([s * x, -6.8], [s * (x + 5.4), -6.8]); } } col(0, 14.05, 2 * 22.4, .3, F1, 1.1, .1); for (const s of [-1, 1]) { col(s * 35.8, 14.05, 20.6, .3, F1, 1.1, .1); col(s * 45.95, 3.6, .3, 21, F1, 1.1, .1); col(s * 34, -6.85, 24, .3, F1, 1.1, .1); } }
   // two lit stone stairs with clipped hedges down to the lawn
@@ -114,8 +119,11 @@ export function buildMansion(cityMats) {
     for (let i = 0; i < 17; i++) { const t = i / 16, x = cx - 5.2 + t * 10.4, z = 14.5 + 3.6 + 2.3 * Math.sin(t * PI) - .25 * Math.sin(t * PI * 3); scatter(i % 3 === 1 ? 'flower' : 'shrub', x, .02, z + .35, i % 3 === 1 ? 1.7 : .55 + (i % 4) * .08, i * 1.7, i % 5 === 2 ? .45 : 1); } }
 
   /* ---- right wing: terrace pool ---- */
-  tr.box(tx('long_white_tiles', 1.2), 34, F1 - .5, 0, 14.1, .06, 8.1, 0x9fd4dc); for (const [x, z, w, d] of [[34, 4.15, 14.8, .4], [34, -4.15, 14.8, .4], [26.8, 0, .4, 8], [41.2, 0, .4, 8]]) tr.box(stone, x, F1 - .4, z, w, .46, d, 0xf3ecdd, { r: .02 }); col(34, 0, 13.8, 7.8, F1, 1, 0);
-  const water = addWater({ x: 34, z: 0, y: F1 - .1, w: 13.9, d: 7.9, color: 0x1f9db4 }); outside.add(water.mesh); const uw = glow(0x59d8ff, 0); night.push([uw, 2.2]); for (const s of [-1, 1]) tr.box(uw, 34, F1 - .16, s * 3.93, 13.6, .03, .02, 0, { still: 1 }); const pl = vLight(0x5fd2ff, 2.2, 13); pl.position.set(34, F1 + .7, 0); pl.nightOnly = true;
+{ const { x0, x1, z0, z1, deep: D, cx, cz } = POOL, W = x1 - x0, L = z1 - z0, tile = tx('long_white_tiles', 1.2), TC = 0xa9dbe2, side = (x, z, w, ry) => tr.add(tile, new T.PlaneGeometry(w, D), x, F1 - D / 2, z, { ry, c: TC }); tr.box(tile, cx, F1 - D - .1, cz, W, .1, L, TC); side(cx, z0, W, 0); side(cx, z1, W, PI); side(x0, cz, L, PI / 2); side(x1, cz, L, -PI / 2);
+    for (let i = 0; i < 6; i++) { const t = Math.min(D, .28 + .27 * i); if (t < D) tr.box(tile, x0 + .2 + i * .4, F1 - D, cz, .4, D - t, L, TC); } for (let i = 1; i < 4; i++) tr.box(mat(.4), cx + 1.4, F1 - D, z0 + L * i / 4, W - 5, .004, .12, 0x1f5f86, { still: 1 });
+    for (const [x, z, w, d] of [[cx, z1 + .15, W + .8, .4], [cx, z0 - .15, W + .8, .4], [x0 - .2, cz, .4, L], [x1 + .2, cz, .4, L]]) tr.box(stone, x, F1 - .4, z, w, .46, d, 0xf3ecdd, { r: .02 });
+    const ch = mat(.12, 1); for (const s of [-.24, .24]) tr.tube(ch, [[x1 - 3 + s, F1 - 1, z1 - .06], [x1 - 3 + s, F1 + .55, z1 - .06], [x1 - 3 + s, F1 + .8, z1 + .12], [x1 - 3 + s, F1 + .7, z1 + .42], [x1 - 3 + s, F1 + .04, z1 + .5]], .022, 0xdfe2e4, { seg: 8 }); for (let i = 0; i < 3; i++) tr.box(ch, x1 - 3, F1 - .37 - i * .28, z1 - .08, .48, .025, .06, 0xdfe2e4); }
+  const uw = glow(0x59d8ff, 0); night.push([uw, 2.2]); for (const s of [-1, 1]) tr.box(uw, 34, F1 - .5, s * 3.985, 13.6, .03, .02, 0, { still: 1 }); const pl = vLight(0x5fd2ff, 2.2, 13); pl.position.set(34, F1 + .7, 0); pl.nightOnly = true;
   for (const [x, z] of [[43.5, .1], [25.4, 10]]) { tr.cyl(dark, x, F1, z, .3, .07, 0x2a2c30); tr.cyl(dark, x, F1, z, .03, 2.5, 0xb08d4a); tr.add(lin, new T.ConeGeometry(1.6, .5, 8, 2, true), x, F1 + 2.55, z, { c: 0xf4ead8 }); } plant(tr, 25.2, F1, -5.6, 1.9, 1); plant(tr, 43.6, F1, -5.6, 1.9, 1); plant(tr, 25.2, F1, 5.8, 1.7, 1);
   const hedge = (x, z, w, d, h = .8) => { tr.box(ash, x, F1, z, w + .2, .32, d + .2, 0xfffaf0); const nx = Math.max(1, Math.round(w / 1.4)), nz = Math.max(1, Math.round(d / 1.4)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) tr.box(hedgeM, x - w / 2 + (i + .5) * w / nx, F1 + .2, z - d / 2 + (j + .5) * d / nz, w / nx + .05, h * (.96 + R() * .08), d / nz + .05, 0x4f7a38, { r: .09, n: 5 }); col(x, z, w + .2, d + .2, F1, h + .2, .05); }; hedge(36, 12.6, 16, .9); hedge(-36, 12.6, 16, .9); hedge(-44.4, 2, .9, 14); hedge(34, 6.6, 12, .8, .6);
   /* ---- left wing: glass orangery and a small garden ---- */
@@ -238,8 +246,8 @@ const leafCord = mat(.5, .4), cloM = mat(.85, 0, { two: 1 });
 function clothShell() { const g = new T.CylinderGeometry(.19, .46, 1.25, 30, 8, true), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = .5 - p.getY(i) / 1.25, a = Math.atan2(p.getZ(i), p.getX(i)), w = t < .3 ? .19 - Math.sin(t / .3 * PI / 2) * .05 : .14 + (t - .3) * .42, f = 1 + Math.sin(a * 9) * .09 * Math.max(0, t - .3); p.setX(i, Math.cos(a) * w * f); p.setZ(i, Math.sin(a) * w * .8 * f); } g.translate(0, -.62, 0); g.computeVertexNormals(); return g; }
 
 /* ---------- what is drawn, and light that follows the hour ---------- */
-export function showMansion(x, y, z, ground) { // ground = inside the lower level
-  const r = roomAt2(x, y, z), near = !r && y > 2.4, key = ground ? 'low' : r ? r[0] + (r[0] === 'foyer' ? (y > 5.6 ? 'u' : 'd') : '') : near ? 'terrace' + (x > 20 ? 'r' : x < -20 ? 'l' : '') : Math.abs(x) < 60 && z < 60 ? 'street' : 'far'; if (key === shown) return r; shown = key;
-  outside.visible = key !== 'low'; const set = new Set(); if (r) { set.add(r[0]); for (const n of LINK[r[0]]) { const o = ROOMS2.find(q => q[0] === n); if (r[0] !== 'foyer' || (y > 5.6 ? true : o.y0 < 5)) set.add(n); } if (r[0] === 'foyer' && y > 5.6) for (const n of ['dining', 'music']) set.delete(n); } else if (near) for (const n of ['foyer', 'salon', 'chef']) set.add(n);
-  for (const q of ROOMS2) { const v = set.has(q[0]); up[q[0]].visible = v; const p = roomProps['m:' + q[0]]; if (p) p.visible = v; } if (roomProps['m:out']) roomProps['m:out'].visible = key !== 'low' && key !== 'far'; cards[0].visible = !r && !near && !ground; cards[1].visible = !r && !ground; return r; }
+export function showMansion(x, y, z) {
+  const r = roomAt2(x, y, z), near = !r && y > 2.4 && z < 40, key = r ? r[0] + (r[0] === 'foyer' ? (y > 5.6 ? 'u' : 'd') : '') : near ? 'terrace' + (x > 20 ? 'r' : x < -20 ? 'l' : '') : Math.abs(x) < 60 && z < 60 ? 'street' : Math.abs(x) < 120 && z < 105 ? 'far' : 'gone'; if (key === shown) return r; shown = key;
+  const set = new Set(); if (r) { set.add(r[0]); for (const n of LINK[r[0]]) { const o = ROOMS2.find(q => q[0] === n); if (r[0] !== 'foyer' || (y > 5.6 ? true : o.y0 < 5)) set.add(n); } if (r[0] === 'foyer' && y > 5.6) for (const n of ['dining', 'music']) set.delete(n); } else if (near) for (const n of ['foyer', 'salon', 'chef']) set.add(n);
+  for (const q of ROOMS2) { const v = set.has(q[0]); up[q[0]].visible = v; const p = roomProps['m:' + q[0]]; if (p) p.visible = v; } if (roomProps['m:out']) roomProps['m:out'].visible = key !== 'far' && key !== 'gone'; up.terrace.visible = key !== 'gone'; cards[0].visible = !r && !near; cards[1].visible = !r; return r; }
 let lit = -1; export function mansionLight(n) { if (!M2.card || Math.abs(n - lit) < .01) return; lit = n; for (const [m, i] of night) m.emissiveIntensity = i * n + (m === night[0][0] ? .12 : .04) * (1 - n); M2.wash.uniforms.k.value = 1.15 * n; M2.card.emissiveIntensity = .1 + 1.15 * n; M2.cove.emissiveIntensity = 1.5 + 1.3 * n; }

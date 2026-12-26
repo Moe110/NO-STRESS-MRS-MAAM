@@ -2,7 +2,6 @@
 import * as T from 'three';
 import { scene, gfx, camera, renderer } from './gfx.js';
 import { U, QUAL } from './materials.js';
-import { relight } from './house.js';
 import { mansionLight } from './mansion.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, mix = (a, b, t) => a + (b - a) * t, R = Math.random;
@@ -40,7 +39,7 @@ function apply(force) {
   gfx.setSky({ dir, col, I, env, night: moon, hemi: mix(.7, .14, n) * mix(1, 1.15, over), hemiC: c2.set(0xfff6ea).lerp(c1.set(0xffb27a), warm * .7), fog, fogFar: mix(620, 260, over), sky: c1.set(0x9dbde0).lerp(fog, .6).multiplyScalar(mix(1, .25, n)), expo: mix(mix(1.15, 1.32, warm), 1.6, n) * mix(1, 1.18, over * (1 - n)), expoIn: mix(1.5, 1.6, n) });
   gfx.dark = n > .3 || over > .8 && el < .2 || el < .05; U.uRain.value = sky.wet; gfx.phase = Math.round(n * 4) + '|' + Math.round(warm * 3) + '|' + Math.round(over * 2);
   // indoor light: skylight fades, lamps take over
-  const ks = mix(mix(4.8, 3.1, warm) * mix(1, .3, over), .12, n), kl = mix(1.1 + over * 1.3, 4.2, n) * mix(.45, 1, sky.lamps), t = [mix(mix(1, 1.25, warm), .55, n), mix(mix(1, .82, warm), .75, n), mix(mix(1, .55, warm), 1.35, n)], amb = mix(.26, .16, n) * mix(1, .8, over), key = ks.toFixed(1) + kl.toFixed(1) + t[2].toFixed(1); if (force || key !== lastKey && gfx.t - relitAt > .7) { lastKey = key; relitAt = gfx.t; relight(ks, kl, t, amb); }
+  const ks = mix(mix(4.8, 3.1, warm) * mix(1, .3, over), .12, n), kl = mix(1.1 + over * 1.3, 4.2, n) * mix(.45, 1, sky.lamps), t = [mix(mix(1, 1.25, warm), .55, n), mix(mix(1, .82, warm), .75, n), mix(mix(1, .55, warm), 1.35, n)], amb = mix(.26, .16, n) * mix(1, .8, over);
   U.uUpD.value.set(...t).multiplyScalar(ks * .24 + amb); U.uUpL.value.set(1, .8, .6).multiplyScalar(kl * .3); mansionLight(clamp(n + warm * .75 + over * .3 * (1 - n), 0, 1));
   if (moon !== wasNight) { wasNight = moon; listeners.forEach(f => f(moon)); }
 }

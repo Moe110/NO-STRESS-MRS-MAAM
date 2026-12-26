@@ -1,13 +1,13 @@
-// The swimming pool: GPU ripple simulation, refracted caustics, a wetness map for the deck, screen-space refraction with
+// The terrace pool: GPU ripple simulation, refracted caustics, a wetness map for the deck, screen-space refraction with
 // depth absorption and dispersion, contact foam, pooled splash particles, and buoyancy + drag for swimmers and floating toys.
 import * as T from 'three';
 import { gfx, camera, renderer, fsMat, pass, FX } from './gfx.js';
-import { U, POOL, QUAL } from './materials.js';
+import { U, POOL, WET, QUAL } from './materials.js';
 
-const { x0: X0, x1: X1, z0: Z0, z1: Z1, y: WY, deep: D } = POOL, W = X1 - X0, L = Z1 - Z0, R = Math.random, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const { x0: X0, x1: X1, z0: Z0, z1: Z1, y: WY, deep: D, base: B0 } = POOL, W = X1 - X0, L = Z1 - Z0, R = Math.random, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const inPool = (x, z) => x > X0 && x < X1 && z > Z0 && z < Z1;
 // steps at the shallow end, then a level floor
-export const bed = (x, z) => (!inPool(x, z) ? 0 : x < X0 + 2.4 ? -.28 - .27 * Math.floor((x - X0) / .4) : -D);
+export const bed = (x, z) => B0 + (!inPool(x, z) ? 0 : x < X0 + 2.4 ? Math.max(-D, -.28 - .27 * Math.floor((x - X0) / .4)) : -D);
 // slow swell shared by the GPU surface and the CPU buoyancy
 export const swell = (x, z, t) => .011 * Math.sin(x * 1.3 + t * 1.1) + .008 * Math.sin(z * 2.1 - t * 1.4 + x * .6) + .005 * Math.sin(x * 2.7 + z * 1.9 + t * 2.1);
 
@@ -24,7 +24,7 @@ const ripple = (() => {
 
 /* ---------- simulation: height, velocity, foam ---------- */
 const SX = QUAL.low ? 256 : 448, SZ = Math.round(SX * L / W), rt = (w, h, o = {}) => new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
-let a = rt(SX, SZ), b = rt(SX, SZ), wa = rt(504, 140), wb = rt(504, 140); const ND = 10, drops = Array.from({ length: ND }, () => new T.Vector4()), stamps = Array.from({ length: ND }, () => new T.Vector4());
+let a = rt(SX, SZ), b = rt(SX, SZ), wa = rt(440, 320), wb = rt(440, 320); const ND = 10, drops = Array.from({ length: ND }, () => new T.Vector4()), stamps = Array.from({ length: ND }, () => new T.Vector4());
 const cauRT = rt(QUAL.low ? 512 : 1024, QUAL.low ? 128 : 256, { wrapS: T.MirroredRepeatWrapping, wrapT: T.MirroredRepeatWrapping, generateMipmaps: false });
 const simM = fsMat({ t: { value: null }, d: { value: drops }, n: { value: 0 } }, /* glsl */`uniform highp sampler2D t; uniform vec4 d[${ND}]; uniform int n;
 void main(){ vec2 e = vec2( ${(1 / SX).toFixed(7)}, ${(1 / SZ).toFixed(7)} ); vec4 c = texture2D( t, vUv ), l = texture2D( t, vUv - vec2( e.x, 0. ) ), r = texture2D( t, vUv + vec2( e.x, 0. ) ), u = texture2D( t, vUv + vec2( 0., e.y ) ), o = texture2D( t, vUv - vec2( 0., e.y ) );
@@ -32,8 +32,8 @@ void main(){ vec2 e = vec2( ${(1 / SX).toFixed(7)}, ${(1 / SZ).toFixed(7)} ); ve
   vec2 p = vUv * vec2( ${W.toFixed(3)}, ${L.toFixed(3)} ); for ( int i = 0; i < ${ND}; i ++ ) { if ( i >= n ) break; vec2 q = p - d[i].xy; float g = exp( - dot( q, q ) / ( d[i].z * d[i].z ) ); c.r += d[i].w * g; c.b += min( abs( d[i].w ) * 7., .9 ) * g; }
   gl_FragColor = vec4( clamp( c.r, -.5, .5 ), clamp( c.g, -.3, .3 ), min( c.b, 1.4 ), 1. ); }`, { precision: 'highp' });
 const wetM = fsMat({ t: { value: null }, d: { value: stamps }, n: { value: 0 }, dry: { value: 0 }, slop: { value: 0 } }, /* glsl */`uniform sampler2D t; uniform vec4 d[${ND}]; uniform int n; uniform float dry, slop;
-void main(){ vec2 p = vec2( 10., 4. ) + vUv * vec2( 36., 10. ); float w = texture2D( t, vUv ).r - dry; for ( int i = 0; i < ${ND}; i ++ ) { if ( i >= n ) break; vec2 q = p - d[i].xy; w = max( w, d[i].w * smoothstep( 1., .45, length( q ) / d[i].z ) ); }
-  vec2 e = max( vec2( ${X0}., ${Z0} ) - p, p - vec2( ${X1}., ${Z1} ) ); float o = max( e.x, e.y ); w = max( w, ( .52 + slop ) * smoothstep( .5 + slop, .05, o ) ); gl_FragColor = vec4( max( w, 0. ), 0., 0., 1. ); }`);
+void main(){ vec2 p = vec2( ${WET.x}., ${WET.z}. ) + vUv * vec2( ${WET.w}., ${WET.d}. ); float w = texture2D( t, vUv ).r - dry; for ( int i = 0; i < ${ND}; i ++ ) { if ( i >= n ) break; vec2 q = p - d[i].xy; w = max( w, d[i].w * smoothstep( 1., .45, length( q ) / d[i].z ) ); }
+  vec2 e = max( vec2( ${X0}., ${Z0}. ) - p, p - vec2( ${X1}., ${Z1}. ) ); float o = max( e.x, e.y ); w = max( w, ( .52 + slop ) * smoothstep( .5 + slop, .05, o ) ); gl_FragColor = vec4( max( w, 0. ), 0., 0., 1. ); }`);
 const SURF = /* glsl */`uniform sampler2D sim, rip; uniform float time;
 vec2 slope( vec2 p, vec2 uv ){ // two normal layers scrolling against each other + swell + simulated ripples
   vec2 s = ( texture2D( rip, p / 4.6 + time * vec2( .021, .013 ) ).rg + texture2D( rip, p.yx / 2.7 - time * vec2( .017, .026 ) ).gr - 1. ) * .13;
@@ -44,7 +44,7 @@ const simU = { value: null }, ripU = { value: ripple }, off = new T.Vector2(X0, 
 /* ---------- caustics: refract a grid of sun rays through the surface; light piles up where the grid folds ---------- */
 const cScene = new T.Scene(), cCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 { const g = new T.PlaneGeometry(2, 2, QUAL.low ? 200 : 420, QUAL.low ? 50 : 100), m = new T.ShaderMaterial({ uniforms: { sim: simU, rip: ripU, time: gfx.uTime, sun: U.uSunW }, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneFactor, depthTest: false, depthWrite: false, side: T.DoubleSide,
-  vertexShader: SURF + /* glsl */`uniform vec3 sun; varying vec2 o, n; void main(){ vec2 q = uv * 1.12 - .06, S = vec2( ${W.toFixed(3)}, ${L.toFixed(3)} ), p = q * S; vec2 s = slope( p + vec2( ${X0}., ${Z0} ), clamp( q, 0., 1. ) ); vec3 L = - normalize( vec3( sun.x, max( sun.y, .35 ), sun.z ) );
+  vertexShader: SURF + /* glsl */`uniform vec3 sun; varying vec2 o, n; void main(){ vec2 q = uv * 1.12 - .06, S = vec2( ${W.toFixed(3)}, ${L.toFixed(3)} ), p = q * S; vec2 s = slope( p + vec2( ${X0}., ${Z0}. ), clamp( q, 0., 1. ) ); vec3 L = - normalize( vec3( sun.x, max( sun.y, .35 ), sun.z ) );
     vec3 r = refract( L, normalize( vec3( - s.x, 1., - s.y ) ), .7518 ), f = refract( L, vec3( 0., 1., 0. ), .7518 ); o = p; n = p + ( r.xz / - r.y - f.xz / - f.y ) * 2.1; gl_Position = vec4( n / S * 2. - 1., 0., 1. ); }`,
   fragmentShader: 'varying vec2 o, n; void main(){ float A = length( dFdx( o ) ) * length( dFdy( o ) ), B = length( dFdx( n ) ) * length( dFdy( n ) ); gl_FragColor = vec4( vec3( min( A / max( B, 1e-6 ), 7. ) ), 1. ); }' });
 const me = new T.Mesh(g, m); me.frustumCulled = false; cScene.add(me); }
@@ -53,7 +53,7 @@ const me = new T.Mesh(g, m); me.frustumCulled = false; cScene.add(me); }
 const pScene = new T.Scene(), refr = QUAL.low ? 60 : 160;
 const surfM = new T.ShaderMaterial({
   uniforms: { sim: simU, rip: ripU, time: gfx.uTime, tScene: { value: gfx.shared.scene }, tDepth: gfx.shared.depth, iVP: gfx.shared.iVP, uPlanar: U.uPlanar, uPlanarM: U.uPlanarM, uPlanarOn: U.uPlanarOn, res: { value: new T.Vector2() }, amb: { value: new T.Color(1, 1, 1) }, sun: U.uSunW, sunC: { value: new T.Color() } }, depthTest: false, depthWrite: false,
-  vertexShader: 'varying vec3 wp; varying vec2 q;' + SURF + /* glsl */`void main(){ vec4 w = modelMatrix * vec4( position, 1. ); q = ( w.xz - vec2( ${X0}., ${Z0} ) ) / vec2( ${W.toFixed(3)}, ${L.toFixed(3)} );
+  vertexShader: 'varying vec3 wp; varying vec2 q;' + SURF + /* glsl */`void main(){ vec4 w = modelMatrix * vec4( position, 1. ); q = ( w.xz - vec2( ${X0}., ${Z0}. ) ) / vec2( ${W.toFixed(3)}, ${L.toFixed(3)} );
     w.y += .011 * sin( w.x * 1.3 + time * 1.1 ) + .008 * sin( w.z * 2.1 - time * 1.4 + w.x * .6 ) + .005 * sin( w.x * 2.7 + w.z * 1.9 + time * 2.1 ) + texture2D( sim, q ).r * .8; wp = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: 'varying vec3 wp; varying vec2 q; uniform sampler2D tScene, tDepth, uPlanar; uniform mat4 iVP, uPlanarM; uniform float uPlanarOn; uniform vec2 res; uniform vec3 amb, sun, sunC;' + SURF + /* glsl */`
   vec3 at( vec2 u ){ vec4 p = iVP * vec4( u * 2. - 1., texture2D( tDepth, u ).x * 2. - 1., 1. ); return p.xyz / p.w; }
@@ -66,7 +66,7 @@ const surfM = new T.ShaderMaterial({
     col = vec3( texture2D( tScene, ur ).r, texture2D( tScene, ug ).g, texture2D( tScene, ub ).b );
     float th = length( bp - wp ); ab = exp( - th * vec3( .42, .075, .05 ) ); col = col * ab + vec3( .012, .17, .2 ) * amb * ( 1. - exp( - th * .3 ) );
     float f = .02 + .98 * pow( 1. - max( dot( n, V ), 0. ), 5. ); vec3 r = reflect( - V, n ), R = amb * .35;
-    if ( uPlanarOn > .5 ) { vec4 c = uPlanarM * vec4( wp.x, 0., wp.z, 1. ); R = min( textureLod( uPlanar, clamp( c.xy / c.w + n.xz * .22, .002, .998 ), 1. ).rgb, vec3( 9. ) ); }
+    if ( uPlanarOn > .5 ) { vec4 c = uPlanarM * vec4( wp.x, ${WY}, wp.z, 1. ); R = min( textureLod( uPlanar, clamp( c.xy / c.w + n.xz * .22, .002, .998 ), 1. ).rgb, vec3( 9. ) ); }
     col = mix( col, R, clamp( f * 1.15 + .015, 0., 1. ) ); col += sunC * pow( max( dot( r, sun ), 0. ), 900. ) * 1.5;
     // foam: churned water from the simulation, plus a thin line wherever something touches the surface
     vec4 sm = texture2D( sim, q ); vec2 e2 = min( q, 1. - q ) * vec2( ${W.toFixed(3)}, ${L.toFixed(3)} ); float edge = min( e2.x, e2.y ), cell = texture2D( rip, wp.xz * 1.7 + n.xz * .6 ).a * .6 + texture2D( rip, wp.zx * 3.9 - time * .02 ).a * .4;
@@ -108,13 +108,13 @@ function stepFloats(dt, t, px, pz, pv0) {
 }
 
 /* ---------- per frame ---------- */
-const box = new T.Box3(new T.Vector3(X0 - 1, -2, Z0 - 1), new T.Vector3(X1 + 1, 1, Z1 + 1)), fr = new T.Frustum(), pm = new T.Matrix4(); let acc = 0, primed = false, idle = 0;
+const box = new T.Box3(new T.Vector3(X0 - 1, B0 - 2, Z0 - 1), new T.Vector3(X1 + 1, B0 + 1, Z1 + 1)), fr = new T.Frustum(), pm = new T.Matrix4(); let acc = 0, primed = false, idle = 0;
 export const swimmer = { x: 0, z: 0, v: 0 };
 const flip = () => { const u = simM.uniforms; u.n.value = nd; u.t.value = a.texture; pass(simM, b); [a, b] = [b, a]; nd = 0; };
 gfx.pool = {
   visible: false,
   step(dt) {
-    const p = camera.position, near = p.x > -2 && p.x < 58 && p.z > -9 && p.z < 34; if (near) { pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); } this.visible = near && p.y > WY && fr.intersectsBox(box) && !!FX.water;
+    const p = camera.position, near = Math.hypot(p.x - POOL.cx, p.z - POOL.cz) < 42 && p.y < B0 + 30; if (near) { pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); } this.visible = near && p.y > WY && fr.intersectsBox(box) && !!FX.water;
     U.uCauOn.value = near && FX.water ? (gfx.night ? .5 : 1) : 0; if (!near) { nd = ns = 0; return; }
     if (!primed) { primed = true; renderer.setClearColor(0, 0); for (const r of [a, b, wa, wb, cauRT]) { renderer.setRenderTarget(r); renderer.clear(); } U.uCau.value = cauRT.texture; }
     acc = Math.min(acc + dt, .05); idle += dt; if (idle > .7) { idle = 0; ripplePool(X0 + R() * W, Z0 + R() * L, .012, .22); } let n = 0;
@@ -124,4 +124,4 @@ gfx.pool = {
   },
   draw(target) { const u = surfM.uniforms, n = gfx.night; u.res.value.copy(gfx.res); u.amb.value.setRGB(n ? .07 : .85, n ? .09 : .9, n ? .13 : .92); u.sunC.value.copy(U.uSunC.value); pts.visible = live > 0; const ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(target); renderer.render(pScene, camera); renderer.autoClear = ac; },
 };
-function stepDrops(dt) { if (live <= 0) return; live -= dt; for (let i = 0; i < NP; i++) { if (pl[i] <= 0) continue; pl[i] -= dt; const j = i * 3; pv[j + 1] -= 9.8 * dt; const k = 1 - dt * .6; pv[j] *= k; pv[j + 2] *= k; pp[j] += pv[j] * dt; pp[j + 1] += pv[j + 1] * dt; pp[j + 2] += pv[j + 2] * dt; const w = inPool(pp[j], pp[j + 2]); if (pv[j + 1] < 0 && pp[j + 1] < (w ? WY : .01)) { if (w) { if (R() < .16) ripplePool(pp[j], pp[j + 2], .014, .09); } else if (R() < .5) wetSpot(pp[j], pp[j + 2], .07 + R() * .12, .9); pl[i] = 0; } ps[i * 2 + 1] = pl[i] > 0 ? Math.min(1, pl[i] * 3) : 0; } pg.attributes.position.needsUpdate = pg.attributes.sz.needsUpdate = true; }
+function stepDrops(dt) { if (live <= 0) return; live -= dt; for (let i = 0; i < NP; i++) { if (pl[i] <= 0) continue; pl[i] -= dt; const j = i * 3; pv[j + 1] -= 9.8 * dt; const k = 1 - dt * .6; pv[j] *= k; pv[j + 2] *= k; pp[j] += pv[j] * dt; pp[j + 1] += pv[j + 1] * dt; pp[j + 2] += pv[j + 2] * dt; const w = inPool(pp[j], pp[j + 2]); if (pv[j + 1] < 0 && pp[j + 1] < (w ? WY : B0 + .01)) { if (w) { if (R() < .16) ripplePool(pp[j], pp[j + 2], .014, .09); } else if (R() < .5) wetSpot(pp[j], pp[j + 2], .07 + R() * .12, .9); pl[i] = 0; } ps[i * 2 + 1] = pl[i] > 0 ? Math.min(1, pl[i] * 3) : 0; } pg.attributes.position.needsUpdate = pg.attributes.sz.needsUpdate = true; }

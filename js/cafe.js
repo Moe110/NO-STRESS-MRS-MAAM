@@ -3,7 +3,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, gfx, vLight } from './gfx.js';
 import { register } from './materials.js';
-import { place, uvBox } from './house.js';
+import { place, uvBox, chunks } from './house.js';
 import { outdoors } from './city.js';
 
 const Y = .14, PI = Math.PI;
@@ -32,7 +32,7 @@ export function buildCafe(G) {
   const draw = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }, face = (t, x, y, z, w, h, em) => { const m = std(em ? 0x111111 : 0xffffff, em ? { emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1 } : { map: t }), q = new T.Mesh(new T.PlaneGeometry(w, h), m); q.position.set(x, y, z); scene.add(q); outdoors.push(q); return m; };
   const sign = face(draw(1024, 128, (g, w, h) => { g.fillStyle = '#20332d'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffe7bd'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 74px Georgia,serif'; g.fillText('The Slow Sip', w / 2 - 150, h / 2 + 4); g.font = '400 36px Georgia,serif'; g.fillText('coffee and smoothies', w / 2 + 260, h / 2 + 8); }), cx, Y + 3.32, z1 + .3, 5.4, .68, 1); box(green, cx, Y + 2.95, z1 + .2, 5.6, .76, .16);
   face(draw(512, 384, (g, w, h) => { g.fillStyle = '#23282a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3ead9'; g.font = '600 40px Georgia,serif'; g.textAlign = 'center'; g.fillText('Today', w / 2, 52); g.font = '400 26px Georgia,serif'; [...DRINKS, ...FOOD].forEach((d, i) => { g.textAlign = 'left'; g.fillText(d.n, 40, 92 + i * 28); g.textAlign = 'right'; g.fillText(d.p, w - 40, 92 + i * 28); }); }), 17.2, Y + 2.2, z0 + .1, 1.9, 1.2);
-  for (const [m, gs] of by) { const q = new T.Mesh(mergeGeometries(gs), m); q.castShadow = q.receiveShadow = true; scene.add(q); outdoors.push(q); }
+  for (const [m, gs] of by) { const q = new T.Mesh(mergeGeometries(gs), m); q.castShadow = q.receiveShadow = true; q.geometry.computeBoundingSphere(); q.userData.far = .45; scene.add(q); chunks.push(q); }
   const c = { x1: cx - 3.3, x2: cx + 3.3, z1: z0 - .3, z2: z1 + .5 }; G.colliders.push(c); G.city.bld.push({ x1: cx - 3.1, x2: cx + 3.1, z1: z0, z2: z1, h: 3.2 });
   const l = vLight(0xffd9a0, 4, 12); l.position.set(cx, 2.7, 48.4); const l2 = vLight(0xffc27a, 4, 13); l2.position.set(cx, 2.9, 54); l.nightOnly = l2.nightOnly = true;
   return { x: cx, z: z1, seats, bulbs: [[[10.6, 57.4], [10.6, 51]], [[10.6, 51], [15, 50]], [[21, 50], [25.4, 51]], [[25.4, 51], [25.4, 57.4]], [[25.4, 57.4], [10.6, 57.4]], [[10.6, 51], [25.4, 57.4]]].map(q => q.map(p => [p[0], Y + 3.05, p[1]])), update() { sign.emissiveIntensity = gfx.dark ? 2.4 : .85; } };

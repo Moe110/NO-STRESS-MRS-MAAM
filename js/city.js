@@ -4,26 +4,30 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { register, scanMat } from './materials.js';
 import { scene, gfx, vLight, camera } from './gfx.js';
 import { addWater } from './water.js';
+import { CAPE, onCape, capeY, capeOk, roadD } from './cape.js';
+import { chunks } from './house.js';
 import { A, parts, node, prop, scatter, instance, defineKinds } from './assets.js';
 
 const qs = new URLSearchParams(location.search);
 export const SEED = +(qs.get('seed') || Math.floor(Math.random() * 1e6)); let st = SEED + 1;
 export const R = () => { st |= 0; st = st + 0x6D2B79F5 | 0; let t = Math.imul(st ^ st >>> 15, 1 | st); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const rr = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
-export const RXs = [-200, -120, -40, 40, 120, 200], RZs = [30, 90, 150, 210, 270, 330, 390];
-const HW = 6, SW = 2.4, CURB = .14, X0 = -206, X1 = 206, Z0 = 24, Z1 = 396;
+export const RXs = [-360, -280, -200, -120, -40, 40, 120, 200], RZs = [30, 90, 150, 210, 270, 330, 390];
+const HW = 6, SW = 2.4, CURB = .14, X0 = -366, X1 = 206, Z0 = 24, Z1 = 396;
 // the coast: a boardwalk beside the last road, a beach that slopes into the bay and a pier with a wide head
 export const SEA = { z0: 14, z1: 174, y: -.3, shore: 233 }, PIER = { x0: 213, x1: 272, z: 90, w: 3.2, hx: 243, hw: 14, y: 1.25 };
 export const onPier = (x, z, m = 0) => x > PIER.x0 && x < PIER.x1 - m && Math.abs(z - PIER.z) < (x > PIER.hx + m ? PIER.hw : PIER.w) - m, sandY = (x, z) => .1 - .4 * Math.max(0, (x - 214) / 19) ** 1.25 + .035 * Math.sin(x * .7 + z * .23) * Math.sin(z * .41) * Math.min(1, Math.max(0, (x - 214) / 3)) * Math.max(0, 1 - (x - 214) / 22);
 export const seaside = (x, z) => z > SEA.z0 && z < SEA.z1 && (onPier(x, z, .35) || x < SEA.shore && Math.abs(z - PIER.z) > PIER.w + .3 || x < 214.4);
 // raised places to walk on in town (the rooftop)
 export const decks = [], solids = [], deckAt = (x, z, y) => { for (const d of decks) if (y > d.y - 1 && x > d.x1 && x < d.x2 && z > d.z1 && z < d.z2) return d.y; return null; };
-export const TOWN = [1, 3]; // blocks along the first street that belong to the town centre and not to the random houses
-export const LIM = { x: 214, z: 404 };
-export const groundY = (x, z) => { if (x > X1 && z > SEA.z0 && z < SEA.z1) return x < 214 ? CURB : onPier(x, z) ? CURB + (PIER.y - CURB) * Math.min(1, (x - 214) / 9) : sandY(x, z); if (z < Z0 || z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
+// districts: blocks that are always the same, by the middle of the block and its row. The rest is a new mix on every visit
+export const PLAN = { '0,0': 'square', '-80,0': 'drive', '80,0': 'lane', '160,0': 'trucks', '0,1': 'park', '80,1': 'mall', '160,1': 'avenue', '80,2': 'towers', '160,2': 'avenue', '-80,1': 'flats' }, SUBURB = -200;
+export const LIM = { x0: -374, x: 214, z: 404 };
+export { onCape, capeOk };
+export const groundY = (x, z) => { if (x > X1 && z > CAPE.z0) return onCape(x, z) ? capeY(x, z) : 0; if (x > X1 && z > SEA.z0 && z < SEA.z1) return x < 214 ? CURB : onPier(x, z) ? CURB + (PIER.y - CURB) * Math.min(1, (x - 214) / 9) : sandY(x, z); if (z < Z0 || z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
 
 /* ---- green mask used for grass blades and the minimap ---- */
-const MS = 2, MX = -230, MZ = 12, MW = 510 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
+const MS = 2, MX = -390, MZ = 12, MW = 740 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
 export const paint = (x0, z0, x1, z1, v = 0) => { for (let j = Math.max(0, Math.floor((z0 - MZ) * MS)); j < Math.min(MH, Math.ceil((z1 - MZ) * MS)); j++) for (let i = Math.max(0, Math.floor((x0 - MX) * MS)); i < Math.min(MW, Math.ceil((x1 - MX) * MS)); i++) mask[j * MW + i] = v; };
 const disc = (x, z, r) => { for (let a = -r; a <= r; a += .5) for (let b = -r; b <= r; b += .5) if (a * a + b * b < r * r) paint(x + a, z + b, x + a + .5, z + b + .5); };
 const green = (x, z) => { const i = Math.floor((x - MX) * MS), j = Math.floor((z - MZ) * MS); return i >= 0 && j >= 0 && i < MW && j < MH && mask[j * MW + i]; };
@@ -36,7 +40,7 @@ class Batch {
   box(mat, M, x, y, z, w, h, d) { const a = [[-1, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]], c = V(x, y + h / 2, z), hf = V(w / 2, h / 2, d / 2);
     for (const q of a) { const n = V(...q), up = q[1] ? V(0, 0, -q[1]) : V(0, 1, 0), e = up.clone().cross(n), L = Math.abs(e.dot(hf)), H = Math.abs(up.dot(hf)), o = c.clone().add(n.clone().multiply(hf)); this.poly(mat, M, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(s => o.clone().addScaledVector(e, s[0] * L).addScaledVector(up, s[1] * H)), [[0, 0], [2 * L, 0], [2 * L, 2 * H], [0, 2 * H]]); } }
   flat(mat, x0, z0, x1, z1, y) { this.poly(mat, I, [V(x0, y, z1), V(x1, y, z1), V(x1, y, z0), V(x0, y, z0)], [[x0, -z1], [x1, -z1], [x1, -z0], [x0, -z0]]); }
-  build(o = {}) { for (const [mat, b] of this.m) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2)); g.setIndex(b.i); const m = new T.Mesh(g, mat); m.castShadow = !!o.shadow; m.receiveShadow = true; scene.add(m); } }
+  build(o = {}) { for (const [mat, b] of this.m) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2)); g.setIndex(b.i); const m = new T.Mesh(g, mat); m.castShadow = !!o.shadow; m.receiveShadow = true; scene.add(m); if (o.far) { g.computeBoundingSphere(); m.userData.far = o.far; m.matrixAutoUpdate = false; chunks.push(m); } } }
 }
 const V = (x, y, z) => new T.Vector3(x, y, z), I = new T.Matrix4();
 const mtx = (x, y, z, ry = 0, s = 1) => new T.Matrix4().makeRotationY(ry).scale(V(s, s, s)).setPosition(x, y, z);
@@ -129,13 +133,13 @@ export function buildCity(colliders) {
   }
 
   /* ---- ground, roads ---- */
-  { const g = new Batch(); g.flat(M.wild, -520, 14.05, 213.9, 640, -.06); g.flat(M.wild, 213.9, 192, 520, 640, -.06); g.flat(M.wild, -520, -330, 213.9, 14.05, -.06); g.flat(M.wild, 213.9, -330, 520, -14, -.06); g.flat(M.grass, X0 - 14, 14.02, X1 + 7.9, Z0, -.03);
+  { const g = new Batch(); g.flat(M.wild, -700, 14.05, 206, 640, -.06); g.flat(M.wild, 206, 14.05, 213.9, 192, -.06); g.flat(M.wild, 206, 458, 300, 640, -.06); g.flat(M.wild, -700, -330, 213.9, 14.05, -.06); g.flat(M.wild, 213.9, -330, 520, -14, -.06); g.flat(M.grass, X0 - 14, 14.02, X1 + 7.9, Z0, -.03);
     for (const x of RXs) g.flat(M.road, x - HW, Z0, x + HW, Z1, 0); for (const z of RZs) { let a = X0; for (const x of RXs) { if (x - HW > a) g.flat(M.road, a, z - HW, x - HW, z + HW, 0); a = x + HW; } }
     for (const x of RXs) for (let j = 0; j < RZs.length - 1; j++) for (let z = RZs[j] + 11; z < RZs[j + 1] - 10; z += 5) g.flat(M.yel, x - .07, z, x + .07, z + 2.4, .008);
     for (const z of RZs) for (let i = 0; i < RXs.length - 1; i++) for (let x = RXs[i] + 11; x < RXs[i + 1] - 10; x += 5) g.flat(M.yel, x, z - .07, x + 2.4, z + .07, .008);
     for (const x of RXs) for (const z of RZs) for (const s of [-1, 1]) for (let k = -4.6; k <= 4.7; k += 1.15) { if (z + s * 8 > Z0 && z + s * 8 < Z1) g.flat(M.mark, x + k - .3, z + s * 8 - 1.2, x + k + .3, z + s * 8 + 1.2, .008); if (x + s * 8 > X0 && x + s * 8 < X1) g.flat(M.mark, x + s * 8 - 1.2, z + k - .3, x + s * 8 + 1.2, z + k + .3, .008); }
-    g.flat(M.cobble, -1.3, 14.4, 1.3, 24, .0); g.flat(M.paver, 3.8, 14.4, 9.2, 24, .0); g.build(); paint(-1.4, 12, 1.4, 24); paint(3.6, 12, 9.4, 24); paint(-230, 12, 230, 14.6); }
-  for (const x of RXs) paint(x - HW, Z0, x + HW, Z1); for (const z of RZs) paint(X0, z - HW, X1, z + HW); paint(X1 - .2, 12, 280, 196);
+    g.flat(M.cobble, -1.3, 14.4, 1.3, 24, .0); g.flat(M.paver, 3.8, 14.4, 9.2, 24, .0); g.build(); paint(-1.4, 12, 1.4, 24); paint(3.6, 12, 9.4, 24); paint(X0 - 20, 12, 230, 14.6); }
+  for (const x of RXs) paint(x - HW, Z0, x + HW, Z1); for (const z of RZs) paint(X0, z - HW, X1, z + HW); paint(X1 - .2, 12, 350, 196); for (let x = 206; x < 350; x += 1) for (let z = 196; z < 412; z += 1) if (roadD(x, z) < 6.2 || capeY(x, z) < -.2 || capeY(x, z) > 1 && !capeOk(x, z)) paint(x, z, x + 1, z + 1);
 
   /* ---- blocks ---- */
   let fount = null; const parks = [], stats = { houses: 0, parks: 0, woods: 0, flats: 0 };
@@ -146,12 +150,13 @@ export function buildCity(colliders) {
     for (const [p, q] of [[V(x0, 0, z1), V(x1, 0, z1)], [V(x1, 0, z0), V(x0, 0, z0)], [V(x1, 0, z1), V(x1, 0, z0)], [V(x0, 0, z0), V(x0, 0, z1)]]) { const l = p.distanceTo(q), u = V(0, CURB, 0); G.poly(M.paver, I, [p, q, q.clone().add(u), p.clone().add(u)], [[0, 0], [l, 0], [l, .14], [0, .14]]); }
     paint(x0, z0, x1, b0); paint(x0, b1, x1, z1); paint(x0, z0, a0, z1); paint(a1, z0, x1, z1);
     // street trees and lamps on the verge
-    if (!(j === 0 && i === 1)) for (let x = a0 + 5; x < a1 - 3; x += 13) for (const z of [b0 + .9, b1 - .9]) if (chance(.7)) tree(x + rr(-1, 1), z, .8); for (let x = x0 + 9; x < x1 - 4; x += 25) for (const [z, r] of [[z0 + .5, 0], [z1 - .5, 0]]) lampsAt.push([x, z, r]);
+    const kind = PLAN[cx + ',' + j] || '', own = kind && kind !== 'square' && kind !== 'flats', sub = cx < SUBURB;
+    if (!own || kind === 'lane') for (let x = a0 + 5; x < a1 - 3; x += 13) for (const z of [b0 + .9, b1 - .9]) if (chance(.7)) tree(x + rr(-1, 1), z, .8); for (let x = x0 + 9; x < x1 - 4; x += 25) for (const [z, r] of [[z0 + .5, 0], [z1 - .5, 0]]) lampsAt.push([x, z, r]);
     if (chance(.5)) P.hyd.push(mtx(x0 + 1.1, CURB, z0 + rr(8, 30))); if (chance(.5)) P.util.push(mtx(x1 - 2, CURB, z0 + rr(8, 30), Math.PI / 2));
-    const first = i === 2 && j === 0, town = j === 0 && TOWN.includes(i), r = first || town ? 0 : R(), clear = [];
+    const first = kind === 'square', r = first || own ? 0 : kind === 'flats' ? .5 : sub ? (i === 0 && j === 2 ? .1 : .55 + R() * .45) : R(), clear = [];
     const free = (x, z, m = 1) => clear.every(c => Math.hypot(x - c[0], z - c[1]) > c[2] + m) && green(x, z) && green(x + m, z) && green(x - m, z) && green(x, z + m) && green(x, z - m);
     const sprinkle = (n, m, f) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = rr(a0 + 2, a1 - 2), z = rr(b0 + 2, b1 - 2); if (free(x, z, m)) { f(x, z); k++; } } };
-    if (town) { G.flat(i === 3 ? M.paver : M.road, a0, b0, a1, b1, CURB); paint(a0, b0, a1, b1); }
+    if (own) { if (kind !== 'park') { G.flat(kind === 'drive' || kind === 'trucks' ? M.road : M.paver, a0, b0, a1, b1, CURB); paint(a0, b0, a1, b1); } }
     else if (r < .34) { stats.parks++; parks.push([cx, cz]);
       const px = first ? 0 : cx + rr(-12, 12), pz = first ? cz : cz + rr(-6, 6); // paths
       if (first) { G.flat(M.cobble, -1.6, b0, 1.6, b1, CURB); G.flat(M.cobble, a0, pz - 1.6, -1.6, pz + 1.6, CURB); G.flat(M.cobble, 1.6, pz - 1.6, a1, pz + 1.6, CURB); paint(-1.7, b0, 1.7, b1); paint(a0, pz - 1.7, a1, pz + 1.7);
@@ -163,14 +168,14 @@ export function buildCity(colliders) {
     else if (r < .45) { stats.woods++; sprinkle(46, 1, (x, z) => { tree(x, z, 1.15); clear.push([x, z, 1.6]); }); sprinkle(24, .6, (x, z) => scatter('shrub', x, CURB - .05, z, rr(.8, 1.4))); sprinkle(14, .8, (x, z) => rock(x, z, rr(.6, 1.6))); if (chance(.6)) sprinkle(1, 2.5, (x, z) => pit(x, z)); }
     else if (r < .53) { stats.flats++; const n = 6 + Math.floor(R() * 3); flats(B, Q, cx - 17 + rr(-2, 2), cz + rr(-6, 6), n, 4, 3 + Math.floor(R() * 3)); flats(B, Q, cx + 17 + rr(-2, 2), cz + rr(-6, 6), n - 1, 4, 3 + Math.floor(R() * 2)); sprinkle(18, 1.6, (x, z) => { tree(x, z); clear.push([x, z, 1.5]); }); sprinkle(20, .8, (x, z) => scatter('shrub', x, CURB - .05, z, rr(.8, 1.2))); sprinkle(4, 1.2, (x, z) => P.bench.push(mtx(x, CURB, z, rr(0, 6.28)))); sprinkle(4, 1.5, (x, z) => flowers(x, z, 3, 2, 14)); }
     else for (const s of [1, -1]) { const ld = (b1 - b0) / 2, zc = s > 0 ? b1 - ld / 2 : b0 + ld / 2, n = chance(.4) ? 2 : 3; let x = a0; const ws = Array.from({ length: n }, () => rr(.85, 1.15)), sum = ws.reduce((a, b) => a + b); for (const f of ws) { const lw = (a1 - a0) * f / sum, c = x + lw / 2; x += lw; if (chance(.17)) { for (let k = 0; k < 5; k++) tree(c + rr(-lw, lw) * .4, zc + rr(-ld, ld) * .38, rr(.8, 1.1)); flowers(c, zc, 5, 5, 20); for (let k = 0; k < 4; k++) rock(c + rr(-lw, lw) * .4, zc + rr(-ld, ld) * .4, rr(.4, .9)); continue; } stats.houses++; house(B, Q, c, zc, lw, ld, s > 0 ? 0 : Math.PI); } }
-    G.build(); B.build({ shadow: true }); for (const k in KIT) instance(KIT[k], Q[k]);
+    G.build({ far: 3 }); B.build({ shadow: true, far: 2 }); for (const k in KIT) instance(KIT[k], Q[k]);
   }
   /* ---- forest belt and Arwa's front yard ---- */
-  for (let k = 0; k < 900; k++) { const s = R(); let x, z; if (s < .3) { x = -rr(218, 330); z = rr(-60, 420); } else if (s < .6) { x = rr(218, 330); z = rr(-60, 420); if (z > -24 && z < 200) { if (z < 88) z -= 88; else z += 118; } } else if (s < .85) { x = rr(-330, 330); z = rr(410, 500); } else { x = rr(-220, 220); z = -rr(22, 90); } const f = chance(.45); scatter(f ? 'fir' : 'oak', x, -.1, z, f ? rr(7, 13) : rr(2.6, 4.4), rr(0, 6.28), rr(.75, 1.1)); }
+  for (let k = 0; k < 1150; k++) { const s = R(); let x, z, y = -.1; if (s < .3) { x = -rr(378, 500); z = rr(-60, 420); } else if (s < .55) { x = rr(214, 340); z = rr(196, 440); y = capeY(x, z) - .1; if (y < .1 || roadD(x, z) < 10 || !capeOk(x, z) && y > 1 && z < 392) continue; if (capeOk(x, z)) { if (chance(.45)) continue; colliders.push({ x1: x - .5, x2: x + .5, z1: z - .5, z2: z + .5 }); } } else if (s < .62) { x = rr(218, 330); z = -rr(24, 90); } else if (s < .88) { x = rr(-500, 206); z = rr(410, 500); } else { x = rr(-380, 220); z = -rr(22, 90); } const f = chance(.45); scatter(f ? 'fir' : 'oak', x, y, z, f ? rr(7, 13) : rr(2.6, 4.4), rr(0, 6.28), rr(.75, 1.1)); }
   for (const [x, z] of [[30, 20], [-31, 20], [-40, 18], [41, 18.5]]) tree(x, z, .85); hedge(-46, 15.4, -28, 15.4); hedge(-20.5, 15.4, -14.5, 15.4); hedge(28, 15.4, 46, 15.4); rock(11.5, 20.5, .5); pit(-18.5, 20, 0);
   /* ---- props ---- */
   const lampP = parts(A.street_lamp_01.scene).map(p => (/glass/.test(p.mat.name) ? { ...p, mat: std(0xfff3d6, { transparent: true, opacity: .35 }) } : p)), lampGlow = std(0xfff1cc, { emissive: 0xffc56b, emissiveIntensity: 0 }); lampP.forEach(p => { if (/bulb/.test(p.mat.name)) p.mat = lampGlow; });
-  for (let c = -200; c < 260; c += 80) { const s = lampsAt.filter(l => Math.floor((l[0] + 200) / 80) * 80 - 200 === c); instance(lampP, s.map(l => mtx(l[0], CURB, l[1], l[2], 1.25))); } lampsAt.push([-3, 23.2, 0], [11, 23.2, 0]); instance(lampP, lampsAt.slice(-2).map(l => mtx(l[0], 0, l[1], 0, 1.25))); lampsAt.forEach(l => { const v = vLight(0xffc27a, 5, 17); v.position.set(l[0], 4.2, l[1]); v.nightOnly = true; });
+  for (let c = -360; c < 260; c += 80) { const s = lampsAt.filter(l => Math.floor((l[0] + 200) / 80) * 80 - 200 === c); instance(lampP, s.map(l => mtx(l[0], CURB, l[1], l[2], 1.25))); } lampsAt.push([-3, 23.2, 0], [11, 23.2, 0]); instance(lampP, lampsAt.slice(-2).map(l => mtx(l[0], 0, l[1], 0, 1.25))); lampsAt.forEach(l => { const v = vLight(0xffc27a, 5, 17); v.position.set(l[0], 4.2, l[1]); v.nightOnly = true; });
   const seat = prop('modular_street_seating', ['legs_double', 'legs_single', 'seat', 'seat_back', 'back_support_r', 'back_support_l', 'crossbar', 'arm_rest_01']); seat.forEach(p => p.geo.translate(1.16, 0, 0)); instance(seat, P.bench); P.bench.forEach(m => { const p = new T.Vector3().setFromMatrixPosition(m); colliders.push({ x1: p.x - .9, x2: p.x + .9, z1: p.z - .4, z2: p.z + .4 }); });
   { const h = prop('fire_hydrant'); h.forEach(p => p.geo.translate(.3, 0, 0)); instance(h, P.hyd); } instance(prop('utility_box_01'), P.util); instance(prop('covered_car'), P.ccar); instance(prop('stone_fire_pit'), P.pit); instance(prop('planter_box_01'), P.planter);
 
@@ -183,5 +188,5 @@ export function buildCity(colliders) {
   // minimap picture of the greenery and roofs
   const map = document.createElement('canvas'); map.width = MW / 2; map.height = MH / 2; { const c = map.getContext('2d'), im = c.createImageData(map.width, map.height); for (let j = 0; j < map.height; j++) for (let i = 0; i < map.width; i++) { const g = mask[j * 2 * MW + i * 2], k = (j * map.width + i) * 4; im.data.set(g ? [70, 122, 58, 255] : [168, 170, 174, 255], k); } c.putImageData(im, 0, 0); c.fillStyle = '#c9b29a'; for (const b of bld) c.fillRect(b.x1 - MX, b.z1 - MZ, b.x2 - b.x1, b.z2 - b.z1); }
   scene.children.forEach(o => { if (!had.has(o) && !o.isLight) outdoors.push(o); });
-  return { mow, bld, fount, update, mats: M, map, mapX: MX, mapZ: MZ, stats, parks, homes };
+  return { mow, tree, hedge, flowers, bench: P.bench, bld, fount, update, mats: M, map, mapX: MX, mapZ: MZ, stats, parks, homes };
 }

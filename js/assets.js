@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
-import { register, scanned } from './materials.js';
+import { register, scanned, QUAL } from './materials.js';
 import { scene, renderer, addMover } from './gfx.js';
 
 const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -13,7 +13,7 @@ export const A = {}, TEX = {};
 const SURF = ['velour_velvet', 'rough_linen', 'poly_wool_herringbone', 'painted_plaster_wall', 'curly_teddy_natural', 'long_white_tiles', 'marble_01', 'large_floor_tiles_02', 'laminate_floor_02', 'herringbone_parquet', 'decor'];
 const TOWN = ['aerial_grass_rock', 'asphalt_02', 'brick_wall_10', 'clay_roof_tiles_02', 'cobblestone_floor_04', 'concrete_pavers_03', 'grey_roof_tiles_02', 'leafy_grass', 'pavement_02', 'red_brick_03', 'rock_wall_17', 'white_stucco', 'wood_planks_grey', 'yellow_plaster'];
 const FILES = ['island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor'];
-export const PEOPLE = ['Female_Adult_01', 'Female_Adult_05', 'Female_Adult_09', 'Female_Adult_13', 'Business_Female_02', 'Male_Adult_02', 'Male_Adult_06', 'Male_Adult_11', 'Business_Male_02'];
+export const PEOPLE = ['Female_Adult_01', 'Male_Adult_02', 'Business_Female_02', 'Male_Adult_06', 'Male_Adult_11', 'Female_Adult_05', 'Female_Adult_09', 'Female_Adult_13', 'Business_Male_02'];
 export async function loadAssets(progress) {
   let n = 0; const all = [...FILES, ...PEOPLE.slice(0, 1)], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
   const town = Promise.all(TOWN.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; scanned[name + '_' + k] = t; progress(++n / total); })));
@@ -67,8 +67,8 @@ export function defineKinds() {
   if (kinds.oak) return;
   const lod = f => ['L0', 'L1'].map(n => parts(node(f, n), A[f].scene));
   const K = (n, levels, dist, cap, shadow = levels.map(() => true)) => { kinds[n] = { items: [], dist, sets: levels.map((ps, l) => ps.map(p => { const m = new T.InstancedMesh(p.geo, p.mat, cap[l]); m.count = 0; m.frustumCulled = false; m.castShadow = shadow[l]; m.receiveShadow = true; m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.setColorAt(0, new T.Color(1, 1, 1)); scene.add(m); return m; })), cap }; };
-  for (const [n, f] of [['oak', 'island_tree_02'], ['fir', 'fir_sapling']]) { const l = lod(f); K(n, [...l, impostor(l[0])], [17, 62, 420], [40, 260, 2600]); }
-  { const l = lod('shrub_02'); K('shrub', l, [13, 95], [60, 900], [true, true]); } { const l = lod('shrub_03'); K('flower', l, [10, 48], [160, 900], [false, false]); }
+  for (const [n, f] of [['oak', 'island_tree_02'], ['fir', 'fir_sapling']]) { const l = lod(f); K(n, [...l, impostor(l[0])], n === 'oak' ? [QUAL.low ? 0 : 9, 42, 420] : [QUAL.low ? 6 : 12, 48, 420], [12, 260, 2600]); }
+  { const l = lod('shrub_02'); K('shrub', l, [7, 95], [60, 900], [true, true]); } { const l = lod('shrub_03'); K('flower', l, [10, 48], [160, 900], [false, false]); }
   const rs = A.rock_moss_set_01.scene; for (let i = 1; i <= 6; i++) { const o = rs.getObjectByName('rock_moss_set_01_rock0' + i); const ps = parts(o, rs), b = new T.Box3(); ps.forEach(p => { p.geo.computeBoundingBox(); b.union(p.geo.boundingBox); }); ps.forEach(p => p.geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y - (b.max.y - b.min.y) * .35, -(b.min.z + b.max.z) / 2)); K('rock' + i, [ps], [130], [90]); } K('boulder', [prop('boulder_01')], [150], [60]);
 }
 const q = new T.Quaternion(), e = new T.Euler(), P = new T.Vector3(), S = new T.Vector3();

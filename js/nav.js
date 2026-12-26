@@ -1,4 +1,4 @@
-// Path-finding: an A* grid for the house and its garden, and an A* graph of pavements and crossings for the town.
+// Path-finding: an A* grid for each floor of the mansion and the front garden, and an A* graph of pavements and crossings for the town.
 import { inPool } from './pool.js';
 import { RXs, RZs } from './city.js';
 
@@ -6,10 +6,10 @@ import { RXs, RZs } from './city.js';
 class Heap { constructor(f) { this.f = f; this.a = []; } push(n) { const a = this.a, f = this.f; let i = a.push(n) - 1; while (i) { const p = i - 1 >> 1; if (f[a[p]] <= f[n]) break; a[i] = a[p]; i = p; } a[i] = n; } pop() { const a = this.a, f = this.f, r = a[0], n = a.pop(); if (a.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= a.length) break; if (c + 1 < a.length && f[a[c + 1]] < f[a[c]]) c++; if (f[a[c]] >= f[n]) break; a[i] = a[c]; i = c; } a[i] = n; } return r; } }
 
 const C = .3;
-export function houseNav(blocked, up) { // up = a floor of the mansion, otherwise the garden level and front yard
-  const X0 = up ? -23 : -46, Z0 = up ? -13.3 : -7, NX = Math.ceil((up ? 46 : 92) / C), NZ = Math.ceil((up ? 27.6 : 30.4) / C), N = NX * NZ;
+export function houseNav(blocked, lvl) { // 0 front garden, 1 main floor with its terrace, 2 upper floor
+  const X0 = lvl > 1 ? -23 : -46, Z0 = lvl ? -13.3 : 13.6, NX = Math.ceil((lvl > 1 ? 46 : 92) / C), NZ = Math.ceil((lvl ? 27.6 : 9.6) / C), N = NX * NZ;
   let grid = null; const g = new Float32Array(N), f = new Float32Array(N), from = new Int32Array(N), seen = new Uint32Array(N); let run = 0;
-  const build = () => { grid = new Uint8Array(N); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + .5) * C, z = Z0 + (j + .5) * C; if (blocked(x, z, .04) || !up && (inPool(x, z) || inPool(x + .3, z) || inPool(x - .3, z) || inPool(x, z + .3) || inPool(x, z - .3))) grid[j * NX + i] = 1; } };
+  const build = () => { grid = new Uint8Array(N); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + .5) * C, z = Z0 + (j + .5) * C; if (blocked(x, z, .04) || lvl === 1 && (inPool(x, z) || inPool(x + .3, z) || inPool(x - .3, z) || inPool(x, z + .3) || inPool(x, z - .3))) grid[j * NX + i] = 1; } };
   const cell = (x, z) => Math.min(NX - 1, Math.max(0, Math.floor((x - X0) / C))) + NX * Math.min(NZ - 1, Math.max(0, Math.floor((z - Z0) / C)));
   const free = k => { if (!grid[k]) return k; const x = k % NX, z = k / NX | 0; let best = -1, bd = 1e9; for (let r = 1; r < 9; r++) { for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const i = x + a, j = z + b; if (i < 0 || j < 0 || i >= NX || j >= NZ || grid[j * NX + i]) continue; const d = a * a + b * b; if (d < bd) { bd = d; best = j * NX + i; } } if (best >= 0) return best; } return -1; };
   const see = (ax, az, bx, bz) => { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / (C * .5)); for (let i = 1; i < n; i++) if (grid[cell(ax + (bx - ax) * i / n, az + (bz - az) * i / n)]) return false; return true; };

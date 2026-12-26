@@ -11,7 +11,9 @@ import { save, keep } from './save.js';
 import { beep } from './audio.js';
 
 const R = Math.random, pick = a => a[Math.floor(R() * a.length)], clamp = (v, a, b) => (v < a ? a : v > b ? b : v), v = new T.Vector3(), ax = new T.Vector3();
-const NAMES = ['Mina', 'Noor', 'Sofia', 'Layla', 'June', 'Omar', 'Theo', 'Sami', 'Adam'];
+// in the order of PEOPLE: the first five are her people and always in town (phones only load five), the rest are neighbours
+const NAMES = ['Inas', 'Mohamed', 'Rania', 'Malek', '3azooz', 'Noor', 'Sofia', 'Layla', 'Adam'], MOM = 'Rania';
+const MOMS = ['habibti, did you eat today?', 'you look beautiful. are you warm enough?', 'call me when you get home, okay?', 'I made your favorite, come over later', 'I am so proud of you, you know that?', 'drive slowly in that car, please'];
 const TALK = {
   morning: ['good morning! the light is so soft today', 'I am off to get coffee. it is that kind of morning', 'did you sleep well? you look rested'], day: ['the fountain sounds lovely today', 'I walked past three parks and still want another', 'the café has a new berry smoothie, you should try it', 'nice car! does the roof really open?'], evening: ['golden hour is the best hour', 'I am taking the long way home on purpose', 'the fairy lights come on soon, wait for it'], night: ['look up, the stars are out', 'quiet streets, good thoughts', 'one more lap around the block, then bed'], rain: ['cozy weather, right?', 'I love the sound of rain on leaves', 'forgot my umbrella and I do not even mind'],
 };
@@ -25,7 +27,7 @@ export function makePeople(G, cafe) {
   spots.push({ x: -14, z: 22.9, h: Math.PI, k: 'kiosk' }, { x: 14.2, z: 22.7, h: Math.PI, k: 'kiosk' });
   const near = (x, z, r) => homes.filter(h => Math.hypot(h[0] - x, h[1] - z) < r);
   function make(model, i) { const p = person(model), o = { p, name: NAMES[PEOPLE.indexOf(model)], id: model, x: 0, z: 0, h: 0, v: 0, path: [], state: 'home', wait: i * 2 + R() * 4, off: 0, talk: 0, stuck: 0, shift: (R() - .5) * 1.6, owl: i % 4 === 1, spot: null, y: 0, seat: 0, look: 0 };
-    o.walker = { x: 0, z: 0, road: 0 }; traffic.walkers.push(o.walker); const near0 = near(0, 60, 120); o.home = pick(near0.length ? near0 : homes) || [30, 45]; p.g.visible = false; o.it = { x: 0, z: 0, r: 2, off: true, person: o, label: () => 'message-circle|chat with ' + o.name, fn() { chat(o); } }; items.push(o.it); list.push(o);
+    o.walker = { x: 0, z: 0, road: 0 }; traffic.walkers.push(o.walker); const near0 = near(0, 60, 120); o.home = pick(near0.length ? near0 : homes) || [30, 45]; p.g.visible = false; o.it = { x: 0, z: 0, r: 2, off: true, person: o, label: () => 'message-circle|chat with ' + (o.name === MOM ? 'mom' : o.name), fn() { chat(o); } }; items.push(o.it); list.push(o);
     if (i < 4) { arrive(o, freeSpot('park') || freeSpot('cafe') || spots[0], true); } }
   const freeSpot = k => { const x = G.driving ? G.pcar.x : P.x, z = G.driving ? G.pcar.z : P.z, l = spots.filter(q => q.k === k && !q.by && !(Math.abs(q.x - x) < 1 && Math.abs(q.z - z) < 1)).map(q => [Math.hypot(q.x - x, q.z - z) * (.6 + R() * .8), q]).sort((a, b) => a[0] - b[0]); return l.length ? pick(l.slice(0, 5))[1] : null; };
   function routine(o) { // what this person feels like at this hour
@@ -40,6 +42,7 @@ export function makePeople(G, cafe) {
   function recycle(o, px, pz) { const l = near(px, pz, 110).filter(h => Math.hypot(h[0] - px, h[1] - pz) > 30); if (!l.length) return; leave(o); o.home = pick(l); o.state = 'home'; o.wait = R() * 6; o.path = []; }
   const danger = (o, q) => { const mx = (o.x + q[0]) / 2, mz = (o.z + q[1]) / 2, t = c => { const dx = mx - c.x, dz = mz - c.z, d = Math.hypot(dx, dz), sp = Math.abs(c.v); return d < 26 && sp > .8 && (dx * Math.sin(c.h) + dz * Math.cos(c.h)) / (d || 1) > .5 && d / sp < 4.6; }; return traffic.cars.some(c => c.live && t(c)) || t(G.pcar); };
   function chat(o) { o.talk = 5.5; const fr = save.friends[o.id] = (save.friends[o.id] || 0) + 1, h = sky.hour, k = sky.over > .5 ? 'rain' : h < 6 || h > 20.5 ? 'night' : h < 11 ? 'morning' : h < 17 ? 'day' : 'evening'; beep(420 + NAMES.indexOf(o.name) * 35, .16, .05, 'triangle'); setTimeout(() => beep(520 + NAMES.indexOf(o.name) * 30, .12, .04, 'triangle'), 170); G.me.say(1); keep();
+    if (o.name === MOM) { if (fr % 5 === 0) { G.say('Rania hugs you tight. moms give the best hugs'); G.feel('friend'); } else G.say(`Rania (mom): ${pick(MOMS)}`); return; }
     if (fr === 4) { G.say(`${o.name} gives you 15 coins for the café. you are friends now`); G.earn(15); return; } if (fr === 10) { G.say(`${o.name} hugs you. best friends, and 40 coins for something nice`); G.earn(40); return; } G.say(`${o.name}: ${pick(TALK[k])}`); }
   function step(o, dt, t, px, pz) {
     const far = Math.hypot(o.x - px, o.z - pz); if (far > 150 && o.state !== 'home') { v.set(o.x, 1, o.z).project(camera); if (v.z > 1 || Math.abs(v.x) > 1.1 || far > 190) recycle(o, px, pz); }

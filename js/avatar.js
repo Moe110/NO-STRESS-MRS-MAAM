@@ -36,7 +36,7 @@ export const POSES = {
 const NONE = {};
 export function hero(groundY) {
   const g = new T.Group(), body = new T.Group(), root = A.hero.scene; body.add(root); g.add(body);
-  const uA = { value: new T.Vector3() }, uB = { value: new T.Vector3() }, u = { uSwayA: uA, uSwayB: uB, uHair: { value: new T.Color(0x24262b) }, uLip: { value: new T.Vector4() }, uTied: { value: new T.Vector3() }, uTights: { value: 0 }, uWetMe: { value: 0 }, uWr: { value: new T.Vector3() }, tWr: { value: scanTex('wrinkle') }, uTop: { value: new T.Color() }, uBot: { value: new T.Color() }, uTint: { value: new T.Vector2() }, uPat: { value: new T.Vector4(0, 1, 1, 1) }, uShoe: { value: new T.Vector4() } };
+  const uA = { value: new T.Vector3() }, uB = { value: new T.Vector3() }, u = { uSwayA: uA, uSwayB: uB, uCl: { value: null }, uClo: { value: null }, uHair: { value: new T.Color(0x24262b) }, uLip: { value: new T.Vector4() }, uTied: { value: new T.Vector3() }, uTights: { value: 0 }, uWetMe: { value: 0 }, uWr: { value: new T.Vector3() }, tWr: { value: scanTex('wrinkle') }, uTop: { value: new T.Color() }, uBot: { value: new T.Color() }, uTint: { value: new T.Vector2() }, uPat: { value: new T.Vector4(0, 1, 1, 1) }, uShoe: { value: new T.Vector4() } };
   const meshes = {}; root.traverse(o => { if (!o.isMesh) return; const k = o.material.name === 'opacity' ? 'hair' : o.material.name, src = o.material; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; meshes[k] = o;
     const m = k === 'head' ? new T.MeshPhysicalMaterial({ clearcoat: 1 }) : new T.MeshStandardMaterial(); m.map = src.map; m.normalMap = src.normalMap; m.roughnessMap = src.roughnessMap; m.roughness = k === 'hair' ? .5 : 1; m.name = k; if (k === 'hair') { m.alphaTest = .38; m.side = T.DoubleSide; m.alphaToCoverage = true; m.envMapIntensity = .4; }
     for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8; o.material = register(m, { human: { kind: k, u, sway: k !== 'body' } }); });
@@ -69,7 +69,7 @@ export function hero(groundY) {
   const aimHand = (k, m, H, w, fore) => { const h = B[k + '_Hand']; ht.set(H[3] * m, H[4], H[5]).transformDirection(g.matrixWorld); const across = () => at(k + '_Finger1', v0).sub(at(k + '_Finger4', v3)); if (fore) { at(k + '_Hand', wf).sub(at(k + '_Forearm', v3)).normalize(); rotW(B[k + '_Forearm'], wf, twist(across(), ht, wf) * w); return; }
     hf.set(H[0] * m, H[1], H[2]).transformDirection(g.matrixWorld).normalize(); at(k + '_Finger2', wf).sub(at(k + '_Hand', v3)).normalize(); const an = Math.acos(clamp(wf.dot(hf), -1, 1)); if (an > .01) rotW(h, v3.crossVectors(wf, hf).normalize(), an * w); at(k + '_Finger2', wf).sub(at(k + '_Hand', v3)).normalize(); rotW(h, wf, twist(across(), ht, wf) * w); };
   const api = {
-    g, body, hand, B, W, mv, meshes, gait, look: null, sit: false, dance: false, hold: false, swim: false, swimV: 0, mouth: null, pose: '', jump: 0, land: 0, tuck: false, lounge: false, air: false,
+    g, body, hand, B, W, mv, meshes, gait, look: null, sit: false, dance: false, hold: false, swim: false, swimV: 0, mouth: null, pose: '', jump: 0, land: 0, tuck: false, lounge: false, air: false, windy: 0,
     get wet() { return wet; }, soak(v = 1) { wet = Math.max(wet, v); },
     setLook(i) { const o = LOOKS[i % LOOKS.length]; u.uTint.value.set(o.top ? 1 : 0, o.bot ? 1 : 0); u.uTop.value.set(o.top || 0xffffff); u.uBot.value.set(o.bot || 0xffffff); return o.n; },
     // an outfit from the wardrobe; colours fade over instead of popping
@@ -129,6 +129,7 @@ export function hero(groundY) {
 
       /* secondary motion */
       v0.setFromMatrixPosition(B.Head.matrixWorld); const dampH = 1 - wet * .55; uA.value.copy(spA.update(dt, v0, .016 * 60 * .045)).multiplyScalar(dampH); uB.value.copy(spB.update(dt, v0, .1)).multiplyScalar(dampH);
+      closet.cloth.update(dt, g.position.y, api.windy * (1 - wSwim), Math.max(wSit * .55, wSwim));
       wet = Math.max(0, wet - dt / 45); u.uWetMe.value = Math.min(1, wet * 1.4);
       v0.setFromMatrixPosition(B.R_Hand.matrixWorld); g.worldToLocal(v0); hand.position.copy(v0);
     },

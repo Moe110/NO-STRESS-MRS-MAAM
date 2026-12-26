@@ -16,7 +16,7 @@ renderer.info.autoReset = false;
 
 export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
 if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0 });
-export const gfx = { night: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
+export const gfx = { night: false, dark: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
 
 /* ---------- sky + sun ---------- */
 const sky = {};
@@ -32,11 +32,10 @@ export async function loadSky() {
     t.needsUpdate = true;
     return { bg: t, env: pm.fromEquirectangular(t).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
   };
-  [sky.day, sky.nightS] = await Promise.all([one('kloofendal_48d_partly_cloudy_puresky', 24), one('qwantani_moonrise_puresky', 6)]);
+  [sky.day, sky.night] = await Promise.all([one('kloofendal_48d_partly_cloudy_puresky', 24), one('qwantani_moonrise_puresky', 6)]);
   // a slightly lower afternoon sun gives longer shadows and better light shafts
   sky.day.dir.y = Math.min(sky.day.dir.y, .56); sky.day.dir.normalize();
-  sky.nightS.dir.y = Math.max(sky.nightS.dir.y, .5); sky.nightS.dir.normalize();
-  gfx.setNight(false);
+  sky.night.dir.y = Math.max(sky.night.dir.y, .5); sky.night.dir.normalize();
 }
 const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: 150, mode: 'practical', shadowMapSize: QUAL.low ? 1024 : 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
 csm.fade = true; gfx.csm = csm;
@@ -44,21 +43,17 @@ csm.lights.forEach((l, i) => { l.shadow.normalBias = [.02, .05, .12][i]; l.shado
 const hemi = new T.HemisphereLight(0xfff6ea, 0x6b5a7a, .25); scene.add(hemi);
 const sunCol = new T.Color(), skyCol = new T.Color(), sunDir = new T.Vector3(0, 1, 0);
 gfx.sunDir = sunDir;
-gfx.setNight = n => {
-  gfx.night = n; const s = n ? sky.nightS : sky.day; if (!s) return;
-  scene.background = s.bg; scene.environment = s.env; scene.backgroundIntensity = n ? .35 : .95; scene.environmentIntensity = n ? .35 : 1.15;
-  hemi.intensity = n ? .14 : .7; sunDir.copy(s.dir); csm.lightDirection.copy(sunDir).negate();
-  sunCol.set(n ? 0x9fb8ff : 0xffe2b8); csm.lights.forEach(l => { l.color.copy(sunCol); l.intensity = n ? .4 : 4.6; });
-  skyCol.set(n ? 0x0a1024 : 0x9dbde0); scene.fog = new T.Fog(n ? 0x0a0f1e : 0xb9cfe6, 160, 620);
-};
+gfx.skies = sky; let envNow = null;
+// one call describes the whole sky light; sky.js works the values out from the clock and the weather
+gfx.setSky = o => { gfx.night = o.night; const e = o.night ? sky.night.env : sky.day.env; if (e !== envNow) scene.environment = envNow = e; scene.environmentIntensity = o.env; hemi.intensity = o.hemi; hemi.color.copy(o.hemiC); sunDir.copy(o.dir); csm.lightDirection.copy(sunDir).negate(); sunCol.copy(o.col); gfx.sunI = o.I; csm.lights.forEach(l => { l.color.copy(sunCol); l.intensity = o.I; }); skyCol.copy(o.sky); scene.fog ??= new T.Fog(0, 160, 620); scene.fog.color.copy(o.fog); scene.fog.far = o.fogFar; scene.fog.near = o.fogFar * .26; gfx.expo = o.expo; gfx.expoIn = o.expoIn; };
 
 /* ---------- pooled point lights: many virtual lights, five real ones ---------- */
 const POOL = Array.from({ length: 5 }, () => { const l = new T.PointLight(0xffffff, 0, 12, 1.4); scene.add(l); return l; });
 export function vLight(c, i, d) { const v = { isV: true, color: new T.Color(c), intensity: i, distance: d, position: new T.Vector3(), k: 5 }; gfx.vlights.push(v); return v; }
 function updateLights() {
   // pick the closest few without allocating anything
-  const f = gfx.focus, dim = (gfx.night ? 1 : .35) * (gfx.indoor ? .22 : 1); // indoors the bake already holds these lamps
-  for (const v of gfx.vlights) { v.used = false; v.q = v.intensity > 0 && (!v.nightOnly || gfx.night) ? v.position.distanceToSquared(f) - v.distance * 6 : 1e9; }
+  const f = gfx.focus, dim = (gfx.dark ? 1 : .35) * (gfx.indoor ? .22 : 1); // indoors the bake already holds these lamps
+  for (const v of gfx.vlights) { v.used = false; v.q = v.intensity > 0 && (!v.nightOnly || gfx.dark) ? v.position.distanceToSquared(f) - v.distance * 6 : 1e9; }
   for (const l of POOL) { let v = null; for (const c of gfx.vlights) if (!c.used && c.q < 1e9 && (!v || c.q < v.q)) v = c; if (!v) { l.intensity = 0; continue; } v.used = true; l.color.copy(v.color); l.position.copy(v.position); l.distance = v.distance; l.intensity = v.intensity * v.k * dim; }
 }
 
@@ -259,9 +254,19 @@ void main(){
     s += texture2D( tCol, u ).rgb * a; w += a; }
   gl_FragColor = vec4( s / w, 1. ); }`);
 
-const finM = fsMat({ tCol: { value: null }, exposure: { value: .78 }, asp: { value: 1 } }, /* glsl */`uniform sampler2D tCol; uniform float exposure, asp;
+const finM = fsMat({ tCol: { value: null }, exposure: { value: .78 }, asp: { value: 1 }, px: { value: new T.Vector2() }, uF: { value: new T.Matrix3() }, uG: { value: new T.Vector4() } }, /* glsl */`uniform sampler2D tCol; uniform float exposure, asp; uniform mat3 uF; uniform vec4 uG; // photo filter: colour matrix; fade, vignette, grain, contrast
 vec3 aces( vec3 c ){ c = mat3( .59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777 ) * c; c = ( c * ( c + .0245786 ) - .000090537 ) / ( c * ( .983729 * c + .432951 ) + .238081 ); return clamp( mat3( 1.60475, - .10208, - .00327, - .53108, 1.10813, - .07276, - .07367, - .00605, 1.07602 ) * c, 0., 1. ); }
-void main(){ vec3 c = aces( texture2D( tCol, vUv ).rgb * exposure ); c = mix( c * 12.92, 1.055 * pow( c, vec3( 1. / 2.4 ) ) - .055, step( .0031308, c ) ); vec2 q = vUv - .5; c *= 1. - dot( q, q ) * .32;
+#define AA ${QUAL.low ? 1 : 0}
+#if AA
+uniform vec2 px; vec3 tp( vec2 o ){ vec3 c = texture2D( tCol, vUv + o * px ).rgb; return c / ( 1. + max( c.r, max( c.g, c.b ) ) ); }
+// phones render without multisampling, so edges are smoothed here along their own direction
+vec3 pick( ){ const vec3 L = vec3( .299, .587, .114 ); vec3 m = tp( vec2( 0. ) ); float a = sqrt( dot( tp( vec2( -1., -1. ) ), L ) ), b = sqrt( dot( tp( vec2( 1., -1. ) ), L ) ), c = sqrt( dot( tp( vec2( -1., 1. ) ), L ) ), d = sqrt( dot( tp( vec2( 1., 1. ) ), L ) ), e = sqrt( dot( m, L ) ), lo = min( e, min( min( a, b ), min( c, d ) ) ), hi = max( e, max( max( a, b ), max( c, d ) ) );
+  if ( hi - lo > .045 ) { vec2 r = vec2( c + d - a - b, a + c - b - d ); r = vec2( r.x, r.y ); float k = 1. / ( min( abs( r.x ), abs( r.y ) ) + max( ( a + b + c + d ) * .03, .008 ) ); r = clamp( r * k, -6., 6. ); vec3 p = .5 * ( tp( r * -.1667 ) + tp( r * .1667 ) ), q = p * .5 + .25 * ( tp( r * -.5 ) + tp( r * .5 ) ); float l = sqrt( dot( q, L ) ); m = l < lo || l > hi ? p : q; }
+  return m / max( 1. - max( m.r, max( m.g, m.b ) ), 1e-3 ); }
+#else
+vec3 pick( ){ return texture2D( tCol, vUv ).rgb; }
+#endif
+void main(){ vec3 c = aces( pick() * exposure ); c = mix( c * 12.92, 1.055 * pow( c, vec3( 1. / 2.4 ) ) - .055, step( .0031308, c ) ); vec2 q = vUv - .5; c = clamp( uF * c, 0., 1. ); c = mix( c, c * c * ( 3. - 2. * c ), uG.w ); c = uG.x + c * ( 1. - uG.x * 1.3 ); c += ( fract( sin( dot( floor( gl_FragCoord.xy * .7 ), vec2( 39.35, 11.13 ) ) + exposure ) * 43758.5453 ) - .5 ) * uG.z; c *= 1. - dot( q, q ) * ( .32 + uG.y );
   c += ( fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - .5 ) / 255.; gl_FragColor = vec4( c, 1. ); }`);
 gfx.fin = finM;
 
@@ -281,16 +286,20 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.1 : 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
+  const s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.45 : 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
   renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh'; W = renderer.domElement.width; H = renderer.domElement.height;
   [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
-  resU.value.set(W, H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
+  resU.value.set(W, H); finM.uniforms.px.value.set(1 / W, 1 / H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); csm.updateFrustums();
 }
 const fixed = qs.has('fixed'); let slow = 0, fast = 0, tier = 0; gfx.auto = true;
 // when lowering the resolution is not enough, give up the most expensive effects one step at a time
 const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }); first = true; }, () => { FX.smoke = FX.bloom = 0; }];
+// thermal guard: a phone that was fast and slowly gets slower is heating up, so ask less of it before it throttles hard
+let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0;
+function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } gfx.scale = Math.max(.5, gfx.scale * .85); if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; resize(); } }
 function adapt(ms) {
+  if (!fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
   gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
   if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 14 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
 }
@@ -307,7 +316,7 @@ gfx.render = (dt, now) => {
   csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if ((i === 0 && (!gfx.lazy || fr & 1)) || first || fr % (gfx.indoor ? 9 : 3) === i) l.shadow.needsUpdate = true; });
   renderer.shadowMap.needsUpdate = true;
   U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
-  U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : 4.6);
+  U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : gfx.sunI);
   gfx.preRender?.(dt); gfx.pool?.step(dt);
 
   renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, camera);
@@ -319,11 +328,11 @@ gfx.render = (dt, now) => {
   const vol = FX.godrays || FX.smoke;
   if (vol) {
     const u = volM.uniforms; csm.lights.forEach((l, i) => { if (l.shadow.map) u['sm' + i].value = l.shadow.map.texture; u.sM.value[i].copy(l.shadow.matrix); });
-    u.rays.value = FX.godrays ? 1 : 0; u.sunI.value = gfx.night ? .5 : 4.2; u.frame.value = 0;
+    u.rays.value = FX.godrays ? 1 : 0; u.sunI.value = gfx.night ? .5 : gfx.sunI * .91; u.frame.value = 0;
     const s = FX.smoke ? pickNear(gfx.smoke, NS, 130) : []; s.sort((a, b) => b.d - a.d); u.sN.value = s.length; s.forEach((q, i) => { u.sP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.sQ.value[i].set(q.h, q.dens, q.fire ? 1 : 0, q.phase || 0); });
     pass(volM, rtVol);
   }
-  { const u = compM.uniforms, h = FX.haze ? pickNear(gfx.heat, NH, 60) : []; u.hN.value = h.length; h.forEach((q, i) => { u.hP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.hQ.value[i].set(q.h, q.k, 0, 0); }); u.volOn.value = vol ? 1 : 0; u.mirage.value = FX.haze && !gfx.night ? 1 : 0; pass(compM, rtA); }
+  { const u = compM.uniforms, h = FX.haze ? pickNear(gfx.heat, NH, 60) : []; u.hN.value = h.length; h.forEach((q, i) => { u.hP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.hQ.value[i].set(q.h, q.k, 0, 0); }); u.volOn.value = vol ? 1 : 0; u.mirage.value = FX.haze && !gfx.night && U.uRain.value < .1 ? 1 : 0; pass(compM, rtA); }
   let src = rtA;
   if (FX.blur) {
     moversBefore(); renderer.setRenderTarget(rtObjVel); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(velScene, camera);
@@ -331,7 +340,7 @@ gfx.render = (dt, now) => {
   }
   moversAfter(); prevVP.value.copy(VP);
   if (FX.bloom) { bloom.render(renderer, null, src, dt, false); }
-  finM.uniforms.tCol.value = src.texture; eye += ((gfx.indoor && !gfx.night ? 1.5 : gfx.night ? 1.6 : 1.15) - eye) * (first ? 1 : 1 - Math.exp(-dt * 2.2)); finM.uniforms.exposure.value = eye; pass(finM, null);
+  finM.uniforms.tCol.value = src.texture; eye += ((gfx.indoor ? gfx.expoIn : gfx.expo) - eye) * (first ? 1 : 1 - Math.exp(-dt * 2.2)); finM.uniforms.exposure.value = eye; pass(finM, null);
   gfx.probe?.(); updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); first = false;
 };
 gfx.resetHistory = () => { first = true; };

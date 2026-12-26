@@ -25,11 +25,14 @@ export function uvBox(g, size) { const p = g.attributes.position, n = g.attribut
 
 /* ---------- scanned props from the shared atlas ---------- */
 let decorM; const put = {}, geos = {};
-export function place(name, x, y, z, ry = 0, s = 1, o = {}) { const n = A.decor.scene.getObjectByName(name); if (!n) { console.warn('no prop ' + name); return; } geos[name] ??= (() => { A.decor.scene.updateMatrixWorld(true); return bake(n.isMesh ? n : n.children[0], (n.isMesh ? n : n.children[0]).matrixWorld); })();
+const propGeo = name => geos[name] ??= (() => { const n = A.decor.scene.getObjectByName(name); if (!n) { console.warn('no prop ' + name); return null; } A.decor.scene.updateMatrixWorld(true); return bake(n.isMesh ? n : n.children[0], (n.isMesh ? n : n.children[0]).matrixWorld); })();
+const decor = () => { const t = TEX.decor; return decorM ??= register(new T.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, roughnessMap: t.rough, metalnessMap: t.rough, roughness: 1, metalness: 1, vertexColors: true }), { wall: 1 }); };
+// a prop that can be moved around while playing
+export function propMesh(name, tint = 0xffffff) { const g = propGeo(name).clone(), n = g.attributes.position.count, c = new T.Color(tint), col = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(col, i * 3); g.setAttribute('color', new T.BufferAttribute(col, 3)); const m = new T.Mesh(g, decor()); m.castShadow = m.receiveShadow = true; return m; }
+export function place(name, x, y, z, ry = 0, s = 1, o = {}) { if (!propGeo(name)) return;
   const g = geos[name].clone(); g.applyMatrix4(m4.compose(P.set(x, y, z), q.setFromEuler(e.set(o.rx || 0, ry, o.rz || 0, 'YXZ')), S.set(s, s * (o.sy || 1), s))); const c = new T.Color(o.tint ?? 0xffffff), n0 = g.attributes.position.count, col = new Float32Array(n0 * 3); for (let i = 0; i < n0; i++) c.toArray(col, i * 3); g.setAttribute('color', new T.BufferAttribute(col, 3)); const r = roomAt(x, z)?.[0] || 'out'; (put[r] ??= []).push(g); return g; }
 // books are instanced boxes with rounded spines
 const books = []; export function shelfBooks(x0, x1, y, z, face = 1, hmax = .3) { let x = x0; while (x < x1 - .03) { const w = .018 + Math.random() * .034, h = hmax * (.68 + Math.random() * .3), d = .15 + Math.random() * .05; if (Math.random() < .07) { x += .05 + Math.random() * .12; continue; } books.push([x + w / 2, y + h / 2, z + face * -.01 * Math.random(), w * .94, h, d, Math.random() < .06 ? .14 : 0]); x += w; } }
-export function bookWall(cx, z, w, h, o = {}) { return { cx, z, w, h }; }
 // a row of books along z on a case that faces -x
 export function sideBooks(z0, z1, y, x, hmax = .28) { const n = books.length; shelfBooks(z0, z1, y, 0, 1, hmax); for (let i = n; i < books.length; i++) { const b = books[i], z = b[0]; b[0] = x + b[2]; b[2] = z; b[7] = -PI / 2; } }
 function buildBooks() { const g = new T.BoxGeometry(1, 1, 1, 3, 1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getZ(i) > .4 && Math.abs(p.getX(i)) < .3) p.setZ(i, .53); g.computeVertexNormals(); const m = new T.InstancedMesh(g, register(new T.MeshStandardMaterial({ roughness: .62 })), books.length), c = new T.Color(); books.forEach((b, i) => { m.setMatrixAt(i, m4.compose(P.set(b[0], b[1], b[2]), q.setFromEuler(e.set(0, b[7] || 0, b[6])), S.set(b[3], b[4], b[5]))); c.setHSL(Math.random() < .6 ? .02 + Math.random() * .09 : Math.random(), .25 + Math.random() * .4, .12 + Math.random() * .3); if (Math.random() < .14) c.setHSL(.1, .25, .7); m.setColorAt(i, c); }); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); }
@@ -66,11 +69,10 @@ export function batchStatic(list) {
 let gi = null, tex3, lm; const GN = [70, 5, 18], LN = [552, 126];
 export async function loadGI() { try { const r = await fetch('assets/gi.bin'); if (!r.ok) return; const b = await r.arrayBuffer(), np = GN[0] * GN[1] * GN[2] * 12, nl = LN[0] * LN[1] * 3; if (b.byteLength !== (np + nl) * 2 * 2) return; const f = new Uint16Array(b); let o = 0; const t = n => { const a = f.subarray(o, o + n); o += n; return a; }; gi = { sun: [t(np), t(nl)], lamp: [t(np), t(nl)] }; } catch { /* the house simply falls back to sky light */ } }
 const H2F = (() => { const t = new Float32Array(65536); for (let i = 0; i < 65536; i++) t[i] = T.DataUtils.fromHalfFloat(i); return t; })();
-export function relight(night, lamps = 1) { // combine the sky and lamp solutions for the current time of day
-  if (!gi) { U.uGI.value = 0; return; } const ks = night ? .12 : 4.8, kl = (night ? 4.2 : 1.1) * lamps, // the eye adapts to indoor light
-    cs = night ? [.55, .75, 1.35] : [1, 1, 1], [nx, ny, nz] = GN, N = nx * ny * nz;
+export function relight(ks, kl, cs, amb) { // combine the sky and lamp solutions for the current hour
+  if (!gi) { U.uGI.value = 0; return; } const [nx, ny, nz] = GN, N = nx * ny * nz;
   if (!tex3) { tex3 = new T.Data3DTexture(new Float32Array(N * 3 * 4), nx, ny, nz * 3); tex3.type = T.FloatType; tex3.format = T.RGBAFormat; tex3.internalFormat = 'RGBA16F'; tex3.minFilter = tex3.magFilter = T.LinearFilter; U.gi0.value = tex3; lm = new T.DataTexture(new Uint8Array(LN[0] * LN[1] * 4), LN[0], LN[1]); lm.minFilter = lm.magFilter = T.LinearFilter; U.uLM.value = lm; }
-  const amb = night ? .16 : .26; const d = tex3.image.data, [sp, sl] = gi.sun, [lp, ll] = gi.lamp; for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) for (let k = 0; k < 4; k++) d[(c * N + i) * 4 + k] = H2F[sp[i * 12 + c * 4 + k]] * ks * cs[c] + H2F[lp[i * 12 + c * 4 + k]] * kl + (k ? 0 : amb * cs[c]); tex3.needsUpdate = true;
+  const d = tex3.image.data, [sp, sl] = gi.sun, [lp, ll] = gi.lamp; for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) for (let k = 0; k < 4; k++) d[(c * N + i) * 4 + k] = H2F[sp[i * 12 + c * 4 + k]] * ks * cs[c] + H2F[lp[i * 12 + c * 4 + k]] * kl + (k ? 0 : amb * cs[c]); tex3.needsUpdate = true;
   const L = lm.image.data; for (let i = 0; i < LN[0] * LN[1]; i++) { for (let c = 0; c < 3; c++) L[i * 4 + c] = Math.min(255, Math.sqrt((H2F[sl[i * 3 + c]] * ks * cs[c] + H2F[ll[i * 3 + c]] * kl + amb * .89 * cs[c]) / 8) * 255); L[i * 4 + 3] = 255; } lm.needsUpdate = true; U.uGI.value = 1;
 }
 
@@ -87,7 +89,7 @@ export function occlusion(x, z, inside, cam) { // x,z = player; returns true whe
 }
 let cur = null, face = 0, todo = 0, stamp = '';
 export function updateHouse(x, z, inside, camY) {
-  gfx.indoor = inside; roof.shell.visible = !inside || camY < 2.95; const r = inside ? roomAt(x, z) : null; const st = (r?.[0] || '') + gfx.night; if (r && st !== stamp) { stamp = st; cur = r; todo = 6; face = 0; }
+  gfx.indoor = inside; roof.shell.visible = !inside || camY < 2.95; const r = inside ? roomAt(x, z) : null; const st = (r?.[0] || '') + gfx.phase; if (r && st !== stamp) { stamp = st; cur = r; todo = 6; face = 0; }
   if (!r) { U.uRoomOn.value = 0; stamp = ''; }
 }
 gfx.probe = () => { // refresh one face per frame after entering a room
@@ -105,6 +107,6 @@ gfx.probe = () => {
 
 /* ---------- finishing: call once after the rooms are built ---------- */
 export function finish(statics) {
-  const t = TEX.decor; decorM = register(new T.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, roughnessMap: t.rough, metalnessMap: t.rough, roughness: 1, metalness: 1, vertexColors: true }), { wall: 1 }); let tris = 0; for (const r in put) { const m = new T.Mesh(mergeGeometries(put[r]), decorM); m.castShadow = m.receiveShadow = true; m.userData.room = r; m.userData.prop = 1; parts.push(m); tris += m.geometry.index.count / 3; scene.add(m); }
+  decor(); let tris = 0; for (const r in put) { const m = new T.Mesh(mergeGeometries(put[r]), decorM); m.castShadow = m.receiveShadow = true; m.userData.room = r; m.userData.prop = 1; parts.push(m); tris += m.geometry.index.count / 3; scene.add(m); }
   if (books.length) buildBooks(); buildRoof(); const b = batchStatic(statics); return { props: tris, books: books.length, ...b };
 }

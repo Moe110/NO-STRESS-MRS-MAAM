@@ -6,21 +6,24 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { register, paintMat, scanned } from './materials.js';
+import { wheelGeo } from './cars.js';
 import { scene, renderer, addMover, gfx } from './gfx.js';
 
 const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 export const A = {}, TEX = {};
 const SURF = ['velour_velvet', 'rough_linen', 'poly_wool_herringbone', 'painted_plaster_wall', 'curly_teddy_natural', 'long_white_tiles', 'marble_01', 'large_floor_tiles_02', 'laminate_floor_02', 'herringbone_parquet', 'decor'];
 const TOWN = ['aerial_grass_rock', 'asphalt_02', 'brick_wall_10', 'clay_roof_tiles_02', 'cobblestone_floor_04', 'concrete_pavers_03', 'grey_roof_tiles_02', 'leafy_grass', 'pavement_02', 'red_brick_03', 'rock_wall_17', 'white_stucco', 'wood_planks_grey', 'yellow_plaster'];
-const FILES = ['car', 'car_low', 'island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor'];
+const FILES = ['car', 'island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor'];
 export const PEOPLE = ['Female_Adult_01', 'Female_Adult_05', 'Female_Adult_09', 'Female_Adult_13', 'Business_Female_02', 'Male_Adult_02', 'Male_Adult_06', 'Male_Adult_11', 'Business_Male_02'];
 export async function loadAssets(progress) {
-  let n = 0; const all = [...FILES, ...PEOPLE], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
+  let n = 0; const all = [...FILES, ...PEOPLE.slice(0, 1)], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
   const town = Promise.all(TOWN.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; scanned[name + '_' + k] = t; progress(++n / total); })));
   const tx = Promise.all(SURF.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${name === 'decor' && k === 'rough' ? 'arm' : k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; (TEX[name] ??= {})[k] = t; progress(++n / total); })));
   await Promise.all(all.map(async f => { A[f] = await L.loadAsync(`assets/models/${f}.glb`); progress(++n / total); }));
   await tx; await town; K.dispose();
 }
+// the other townspeople arrive one by one while you already play
+export async function morePeople(max, each) { for (const f of PEOPLE.slice(1, max)) { try { A[f] ??= await L.loadAsync(`assets/models/${f}.glb`); each(f); } catch { /* one neighbour fewer */ } await new Promise(r => setTimeout(r, 250)); } }
 // float geometry in the space of `m`
 export function bake(mesh, m) {
   const g = mesh.geometry, o = new T.BufferGeometry(), n = g.attributes.position.count;
@@ -40,36 +43,39 @@ export function prop(f, names) { // merged static prop, origin at its base
   const r = A[f].scene; return parts(r, r, o => !names || names.some(n => { for (let p = o; p; p = p.parent) if (p.name === n) return true; return false; }));
 }
 
-/* ---------- cars ---------- */
-const glassM = register(new T.MeshPhysicalMaterial({ color: 0x0a1016, metalness: 0, roughness: .03, transparent: true, opacity: .42, depthWrite: false, clearcoat: 1, side: T.DoubleSide }));
-const glassFar = register(new T.MeshStandardMaterial({ color: 0x0a1016, metalness: .4, roughness: .06 }));
-const emis = {};
-function carMat(m, paint, hero) {
-  const n = m.name || '';
-  if (/^Paint 1/.test(n)) return paint;
-  if (n === 'Glass') return hero ? glassM : glassFar;
-  if (/Brakelight|Signallight|Headlight/.test(n)) return emis[n] ??= register(new T.MeshStandardMaterial({ color: 0x222222, emissive: n === 'Headlight' ? 0xfff4d8 : n === 'Brakelight' ? 0xff1408 : 0xff8a10, emissiveIntensity: n === 'Headlight' ? 5 : 2.5 }));
-  if (/^Paint 2/.test(n)) return m;
-  if (m.transmission) m.transmission = 0;
-  return register(m);
+/* ---------- the player's car: panels, roof, windows and rims are separate so they can move or be swapped ---------- */
+const glassM = register(new T.MeshPhysicalMaterial({ color: 0x0a1016, metalness: 0, roughness: .03, transparent: true, opacity: .42, depthWrite: false, clearcoat: 1, side: T.DoubleSide }), { drops: 1 });
+const mirrorM = (c, k, x = {}) => register(new T.MeshStandardMaterial({ color: 0x222222, emissive: c, emissiveIntensity: k, ...x }));
+const LAMP = { Headlight: mirrorM(0xfff4d8, 1), Brakelight: mirrorM(0xff1408, .6), Signallight: mirrorM(0xff8a10, 0) }, sigL = mirrorM(0xff8a10, 0), sigR = mirrorM(0xff8a10, 0);
+const rimA = register(new T.MeshStandardMaterial({ color: 0xc9ccd0, metalness: .9, roughness: .24 })), rimB = register(new T.MeshStandardMaterial({ color: 0x1b1c1f, metalness: .7, roughness: .35 }));
+function carMat(m, paint) {
+  const n = m.name || ''; if (/^Paint 1/.test(n)) return paint; if (n === 'Glass') return glassM; if (LAMP[n]) return LAMP[n]; if (n === 'Rim1') return rimA; if (n === 'Rim2') return rimB;
+  if (/^Paint 2/.test(n)) return m; if (m.transmission) m.transmission = 0; return register(m);
 }
 const wheelsOf = r => ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].map(n => r.getObjectByName(n));
 const under = (o, set) => { for (; o; o = o.parent) if (set.includes(o)) return true; return false; };
-function buildCar(file, color, hero) {
-  const src = A[file].scene, g = new T.Group(), wheels = wheelsOf(src), steer = hero ? src.getObjectByName('InteriorSteeringCylinder') : null; src.updateWorldMatrix(true, true);
-  const paint = paintMat(color), mats = [paint], put = (to, list) => list.forEach(p => { const mt = carMat(p.mat, paint, hero), m = new T.Mesh(p.geo, mt); m.castShadow = mt !== glassM; m.receiveShadow = true; to.add(m); if (!mats.includes(mt)) mats.push(mt); });
-  A[file].body ??= parts(src, src, o => !under(o, wheels) && !(steer && under(o, [steer]))); put(g, A[file].body);
-  A[file].wh ??= wheels.map(w => { const c = new T.Vector3().setFromMatrixPosition(w.matrixWorld), s = new T.Object3D(); s.position.copy(c); s.updateMatrixWorld(); return { c, p: parts(w, s, o => !/BrakePad/.test(o.name)) }; });
-  const wh = A[file].wh.map((w, i) => { const piv = new T.Group(), sp = new T.Group(); piv.position.copy(w.c); put(sp, w.p); piv.add(sp); g.add(piv); return { piv, sp, front: i < 2 }; });
-  let sw = null; if (steer) { const ref = src.getObjectByName('InteriorSteeringWheel01'), f = new T.Group(); f.position.setFromMatrixPosition(ref.matrixWorld); f.quaternion.setFromRotationMatrix(new T.Matrix4().extractRotation(ref.matrixWorld)); const s = new T.Object3D(); s.position.copy(f.position); s.quaternion.copy(f.quaternion); s.updateMatrixWorld(); sw = new T.Group(); put(sw, parts(steer, s)); f.add(sw); g.add(f); }
-  scene.add(g); addMover(g); return { g, wh, sw, paint, mats };
-}
 export function heroCar(color) {
-  const c = buildCar('car', color, true); c.mats = c.mats.map(m => m); let cur;
-  c.setEnv = t => { if (t === cur) return; cur = t; c.mats.forEach(m => { if (m.isMeshStandardMaterial) { m.envMap = t; m.envMapIntensity = 1; m.needsUpdate = true; } }); };
+  const src = A.car.scene, g = new T.Group(), body = new T.Group(), roof = new T.Group(), win = new T.Group(), wheels = wheelsOf(src), steer = src.getObjectByName('InteriorSteeringCylinder'); src.updateWorldMatrix(true, true); g.add(body); body.add(roof, win);
+  const ROOF = ['BodyRoofPanel'].map(n => src.getObjectByName(n)), WIN = ['BodyDoorRWindow', 'BodyDoorLWindow'].map(n => src.getObjectByName(n));
+  const paint = paintMat(color), mats = [paint], put = (to, list) => list.map(p => { const mt = carMat(p.mat, paint), m = new T.Mesh(p.geo, mt); m.castShadow = mt !== glassM; m.receiveShadow = true; to.add(m); if (!mats.includes(mt)) mats.push(mt); return m; });
+  put(body, parts(src, src, o => !under(o, wheels) && !under(o, steer ? [steer] : []) && !under(o, ROOF) && !under(o, WIN))); ROOF.forEach(o => put(roof, parts(o, src))); WIN.forEach(o => put(win, parts(o, src)));
+  const wh = wheels.map((w, i) => { const c = new T.Vector3().setFromMatrixPosition(w.matrixWorld), s = new T.Object3D(); s.position.copy(c); s.updateMatrixWorld(); const piv = new T.Group(), sp = new T.Group(); piv.position.copy(c); const ms = put(sp, parts(w, s, o => !/BrakePad/.test(o.name))); piv.add(sp); g.add(piv); return { piv, sp, front: i < 2, y0: c.y, side: i & 1 ? -1 : 1, rims: ms.filter(m => m.material === rimA || m.material === rimB), alt: null }; });
+  let sw = null; { const ref = src.getObjectByName('InteriorSteeringWheel01'), f = new T.Group(); f.position.setFromMatrixPosition(ref.matrixWorld); f.quaternion.setFromRotationMatrix(new T.Matrix4().extractRotation(ref.matrixWorld)); const s = new T.Object3D(); s.position.copy(f.position); s.quaternion.copy(f.quaternion); s.updateMatrixWorld(); sw = new T.Group(); put(sw, parts(steer, s)); f.add(sw); body.add(f); }
+  // indicator repeaters on all four corners, one material per side
+  for (const s of [1, -1]) for (const [x, y, z, w] of [[.86, .585, 2.17, .15], [.9, .885, -1.5, .13]]) { const m = new T.Mesh(new T.CapsuleGeometry(.012, w, 4, 8).rotateZ(Math.PI / 2), s > 0 ? sigL : sigR); m.position.set(s * x, y, z); m.rotation.y = s * (z > 0 ? .55 : -.3); body.add(m); }
+  // the cabin: charcoal instead of pitch black, with a little bounce light of its own
+  const cabin = mats.filter(m => /^(Interior|Floormat|Panel|Dashboard)/.test(m.name)); cabin.forEach(m => { m.color.set(/Carmine/.test(m.name) ? 0x9c2f26 : /Dash/.test(m.name) ? 0x34353a : /Floor/.test(m.name) ? 0x232427 : 0x4a4744); m.emissive.copy(m.color); m.emissiveIntensity = .1; });
+  const altM = register(new T.MeshStandardMaterial({ vertexColors: true, metalness: .85, roughness: .28 })), altG = {}; mats.push(altM);
+  scene.add(g); addMover(g); let cur, open = 0, goal = 0;
+  const c = { g, body, wh, sw, paint, mats, get open() { return open; },
+    setEnv(t) { if (t === cur) return; cur = t; mats.forEach(m => { if (m.isMeshStandardMaterial) { m.envMap = t; m.envMapIntensity = 1; m.needsUpdate = true; } }); },
+    setPaint(col, fin = 0) { paint.color.set(col); paint.metalness = [.55, .75, .05, .1][fin]; paint.roughness = [.34, .22, .3, .62][fin]; paint.clearcoat = fin === 3 ? 0 : 1; }, // metallic, pearl, solid, matte
+    setRims(style, col) { rimA.color.set(col); altM.color.set(col); for (const w of wh) { w.rims.forEach(m => { m.visible = !style; }); if (w.alt) w.alt.visible = false; if (style) { altG[style] ??= wheelGeo(style, false, .425); w.alt ??= (() => { const m = new T.Mesh(altG[style], altM); m.rotation.y = w.side > 0 ? 0 : Math.PI; m.castShadow = true; w.sp.add(m); return m; })(); w.alt.geometry = altG[style]; w.alt.visible = true; } } },
+    glow(v) { cabin.forEach(m => { m.emissiveIntensity = v; }); }, setTint(v) { glassM.opacity = v; }, setRoof(o) { goal = o ? 1 : 0; },
+    lights(head, brake, left, right) { LAMP.Headlight.emissiveIntensity = head ? 7 : .7; LAMP.Brakelight.emissiveIntensity = brake ? 6 : head ? 1.3 : .25; sigL.emissiveIntensity = left ? 7 : 0; sigR.emissiveIntensity = right ? 7 : 0; LAMP.Signallight.emissiveIntensity = left && right ? 5 : 0; },
+    update(dt) { if (Math.abs(goal - open) < 1e-3) open = goal; else open += Math.sign(goal - open) * Math.min(dt / 2.2, Math.abs(goal - open)); const w = Math.min(1, open * 2.4), r = Math.max(0, (open - .25) / .75), up = Math.sin(Math.min(1, r) * Math.PI) * .16; win.position.y = -.24 * w; win.visible = w < .98; roof.position.set(0, up + .03 * Math.min(1, r * 4) - r * r * .05, -1.02 * r * r * (3 - 2 * r)); roof.rotation.x = -.09 * r; } };
   gfx.hero = c; return c;
 }
-export const trafficCar = color => buildCar('car_low', color, false);
 
 /* ---------- people ---------- */
 const NPCU = { uWetMe: { value: 0 } }, clips = {};
@@ -77,9 +83,9 @@ function clip(n) { if (clips[n]) return clips[n]; const c = A[n].animations[0].c
 export function person(name) {
   const g = new T.Group(), r = skClone(A[name].scene); g.add(r); const f = /Female/.test(name);
   r.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (/glasses/.test(o.material.name)) { o.material.color.set(0x111111); o.material.map = null; } register(o.material, /head|body/.test(o.material.name) ? { human: { kind: 'npc', u: NPCU } } : {}); });
-  const mx = new T.AnimationMixer(r), walk = mx.clipAction(clip(f ? 'f_walk_neutral' : 'm_walk_neutral')), idle = mx.clipAction(clip('f_idle')); walk.play(); idle.play(); idle.weight = 0;
-  scene.add(g); const mv = addMover(g); let w = 1;
-  return { g, mv, update(dt, moving = 1, rate = 1) { w += (moving - w) * Math.min(1, dt * 10); walk.weight = w; idle.weight = 1 - w; walk.timeScale = rate; mx.update(dt); }, offset(t) { walk.time = t; } };
+  const mx = new T.AnimationMixer(r), sit = mx.clipAction(clip('f_sit_chair_idle_neutral_01')), walk = mx.clipAction(clip(f ? 'f_walk_neutral' : 'm_walk_neutral')), idle = mx.clipAction(clip('f_idle')); walk.play(); idle.play(); sit.play(); idle.weight = sit.weight = 0; const B = {}; r.traverse(o => { if (o.isBone || /^Bip01/.test(o.name)) B[o.name.replace(/^Bip01_?/, '') || 'root'] = o; });
+  scene.add(g); const mv = addMover(g); let w = 1, ws = 0;
+  return { g, mv, B, seated: 0, update(dt, moving = 1, rate = 1) { w += (moving - w) * Math.min(1, dt * 10); ws += (this.seated - ws) * Math.min(1, dt * 7); walk.weight = w * (1 - ws); idle.weight = (1 - w) * (1 - ws); sit.weight = ws; walk.timeScale = rate; mx.update(dt); }, offset(t) { walk.time = t; } };
 }
 
 /* ---------- level-of-detail scatter for vegetation and rocks ---------- */

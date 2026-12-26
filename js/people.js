@@ -27,7 +27,7 @@ export function makePeople(G, cafe) {
   function make(model, i) { const p = person(model), o = { p, name: NAMES[PEOPLE.indexOf(model)], id: model, x: 0, z: 0, h: 0, v: 0, path: [], state: 'home', wait: i * 2 + R() * 4, off: 0, talk: 0, stuck: 0, shift: (R() - .5) * 1.6, owl: i % 4 === 1, spot: null, y: 0, seat: 0, look: 0 };
     o.walker = { x: 0, z: 0, road: 0 }; traffic.walkers.push(o.walker); const near0 = near(0, 60, 120); o.home = pick(near0.length ? near0 : homes) || [30, 45]; p.g.visible = false; o.it = { x: 0, z: 0, r: 2, off: true, person: o, label: () => 'message-circle|chat with ' + o.name, fn() { chat(o); } }; items.push(o.it); list.push(o);
     if (i < 4) { arrive(o, freeSpot('park') || freeSpot('cafe') || spots[0], true); } }
-  const freeSpot = k => { const s = spots.filter(q => q.k === k && !q.by); return s.length ? pick(s) : null; };
+  const freeSpot = k => { const x = G.driving ? G.pcar.x : P.x, z = G.driving ? G.pcar.z : P.z, l = spots.filter(q => q.k === k && !q.by && !(Math.abs(q.x - x) < 1 && Math.abs(q.z - z) < 1)).map(q => [Math.hypot(q.x - x, q.z - z) * (.6 + R() * .8), q]).sort((a, b) => a[0] - b[0]); return l.length ? pick(l.slice(0, 5))[1] : null; };
   function routine(o) { // what this person feels like at this hour
     const h = (sky.hour + o.shift + 24) % 24; if (h < 6.5 || h > (o.owl ? 24 : 22)) return o.owl && R() < .5 ? 'stroll' : 'home'; if (sky.rain && R() < .5) return R() < .5 ? 'home' : 'cafe';
     return h < 9 ? pick(['kiosk', 'cafe', 'stroll']) : h < 12 ? pick(['stroll', 'visit', 'park']) : h < 14 ? pick(['cafe', 'cafe', 'park']) : h < 17 ? pick(['visit', 'stroll', 'kiosk']) : h < 20 ? pick(['park', 'park', 'cafe', 'stroll']) : pick(['cafe', 'stroll', 'home']); }

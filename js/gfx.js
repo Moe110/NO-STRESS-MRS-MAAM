@@ -52,8 +52,8 @@ const POOL = Array.from({ length: 5 }, () => { const l = new T.PointLight(0xffff
 export function vLight(c, i, d) { const v = { isV: true, color: new T.Color(c), intensity: i, distance: d, position: new T.Vector3(), k: 5 }; gfx.vlights.push(v); return v; }
 function updateLights() {
   // pick the closest few without allocating anything
-  const f = gfx.focus, dim = (gfx.dark ? 1 : .35) * (gfx.indoor ? .22 : 1); // indoors the bake already holds these lamps
-  for (const v of gfx.vlights) { v.used = false; v.q = v.intensity > 0 && (!v.nightOnly || gfx.dark) ? v.position.distanceToSquared(f) - v.distance * 6 : 1e9; }
+  const f = gfx.focus, dim = (gfx.dark ? 1 : .35) * (gfx.up ? (gfx.indoor ? 1.7 : 1) : gfx.indoor ? .22 : 1); // indoors the bake already holds these lamps
+  for (const v of gfx.vlights) { v.used = false; v.q = v.intensity > 0 && (!v.nightOnly || gfx.dark) && (gfx.lvl === undefined || gfx.lvl === (v.position.y > 3.4)) ? v.position.distanceToSquared(f) - v.distance * 6 : 1e9; }
   for (const l of POOL) { let v = null; for (const c of gfx.vlights) if (!c.used && c.q < 1e9 && (!v || c.q < v.q)) v = c; if (!v) { l.intensity = 0; continue; } v.used = true; l.color.copy(v.color); l.position.copy(v.position); l.distance = v.distance; l.intensity = v.intensity * v.k * dim; }
 }
 
@@ -118,7 +118,7 @@ void main(){
     float far = min( dist, 110. ), n = 26., ds = far / n, dens = .005 * rays;
     float ph = hg( mu, .72 ) * 1.5 + .04;
     for ( float i = 0.; i < n; i ++ ) {
-      vec3 p = cam + rd * ( i + dn ) * ds; bool ih = abs( p.x ) < 46.2 && p.z > - 7.2 && p.z < 14. && p.y < 3.; float d = ih ? .02 * rays : dens * exp( - max( p.y, 0. ) * .045 );
+      vec3 p = cam + rd * ( i + dn ) * ds; bool ih = abs( p.x ) < 46.2 && p.z > - 7.2 && p.z < 14. && p.y < 3. || abs( p.x ) < 22. && p.z > - 13. && p.z < 5. && p.y > 3.7 && p.y < 11.1; float d = ih ? .02 * rays : dens * exp( - max( p.y, 0. ) * .045 );
       L += Tr * d * ds * ( ih ? sun( p ) * sunCol * sunI * ( hg( mu, .45 ) * .9 + .06 ) : sun( p ) * sunCol * sunI * ph + skyCol * .05 ); Tr *= exp( - d * ds );
     }
   }
@@ -354,10 +354,10 @@ gfx.compile = async progress => {
 };
 // draw everything once, unculled, so all shaders are compiled behind the loading screen
 gfx.warm = async () => {
-  const back = [];
+  const back = []; gfx.warming = true; // far parts of the town show themselves for these few frames
   scene.traverse(o => { if (o.isMesh && o.frustumCulled) { back.push(o); o.frustumCulled = false; } });
   const tick = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
-  await tick(3); back.forEach(o => { o.frustumCulled = true; });
+  await tick(3); gfx.warming = false; back.forEach(o => { o.frustumCulled = true; });
   for (let i = 0, t = performance.now(), good = 0; i < 200 && good < 8; i++) { await tick(1); const n = performance.now(); good = n - t < 45 ? good + 1 : 0; t = n; }
   gfx.frameMs = 16; slow = fast = 0;
 };

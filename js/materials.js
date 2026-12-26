@@ -16,8 +16,10 @@ export const U = {
   uGI: { value: 0 }, gi0: { value: null }, uLM: { value: null },
   uRoom: { value: null }, uRoomC: { value: new T3.Vector3() }, uRoomA: { value: new T3.Vector3(-10, 0, -7) }, uRoomB: { value: new T3.Vector3(10, 3, 14) }, uRoomOn: { value: 0 },
   uPlanar: { value: null }, uPlanarM: { value: new T3.Matrix4() }, uPlanarOn: { value: 0 },
+  uFloorY: { value: 0 }, uUpD: { value: new T3.Vector3() }, uUpL: { value: new T3.Vector3() }, // the mansion: height of the floor in use, daylight and lamplight in its rooms
   uCut: { value: new T3.Vector4(0, 0, 0, 0) }, // player position, w = how open the cut-away is
   uWet: { value: null }, uCau: { value: null }, uCauOn: { value: 0 }, uSunW: { value: new T3.Vector3(0, 1, 0) }, uSunC: { value: new T3.Color() }, uTime: { value: 0 },
+  uSeaA: { value: new T3.Vector3() }, uSeaAC: { value: new T3.Color(0) }, uSeaB: { value: new T3.Vector3() }, uSeaN: { value: 1 }, uSeaBC: { value: new T3.Color(0) }, // bright things mirrored in the sea: a firework and the wheel
   uRain: { value: 0 }, uCar: { value: new T3.Matrix4() }, // how wet it is outside; world -> car space for the drops on its glass
 };
 export const HOUSE = { x0: -46.2, x1: 46.2, z0: -7.2, z1: 14.2, h: 3 }, POOL = { x0: 16, x1: 40, z0: 6.4, z1: 12.1, y: -.12, deep: 1.7, cx: 28, cz: 9.25 };
@@ -27,12 +29,17 @@ const wanted = (() => { try { return new URLSearchParams(location.search).get('q
 export const QUAL = { low: wanted === 'low' || (wanted === 'auto' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) };
 const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const WORLD = /* glsl */`
-uniform float uGI, uRoomOn, uPlanarOn, uCauOn, uTime; uniform highp sampler3D gi0; uniform sampler2D uLM, uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain; uniform vec4 uCut;
+uniform float uGI, uRoomOn, uPlanarOn, uCauOn, uTime; uniform highp sampler3D gi0; uniform sampler2D uLM, uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL;
 vec3 gWP; float gWet = 0.0, gUnder = 0.0, gPud = 0.0;
 float wHash( vec2 p ){ return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float wNoise( vec2 p ){ vec2 i = floor( p ), u = fract( p ); u = u * u * ( 3.0 - 2.0 * u ); return mix( mix( wHash( i ), wHash( i + vec2( 1, 0 ) ), u.x ), mix( wHash( i + vec2( 0, 1 ) ), wHash( i + 1.0 ), u.x ), u.y ); }
 bool inHouse( vec3 p ){ return p.x > ${f1(HOUSE.x0)} && p.x < ${f1(HOUSE.x1)} && p.z > ${f1(HOUSE.z0)} && p.z < ${f1(HOUSE.z1)} && p.y < 3.2; }
-bool inPool( vec3 p ){ return p.x > ${f1(POOL.x0 - .02)} && p.x < ${f1(POOL.x1 + .02)} && p.z > ${f1(POOL.z0 - .02)} && p.z < ${f1(POOL.z1 + .02)}; }
+bool inUp( vec3 p ){ return abs( p.x ) < 22.22 && p.z > - 13.1 && p.z < 5.22 && p.y > 3.2 && p.y < 11.2; }
+  bool indoors( vec3 p ){ return inHouse( p ) || inUp( p ); }
+  vec3 upE( vec3 p, vec3 n ){ // daylight fades away from the tall windows, lamps and coves fill the rest
+    float w = exp( - max( 5.0 - p.z, 0.0 ) / 6.0 ) * ( 0.62 + 0.38 * n.z ) + 0.55 * exp( - max( 22.0 - abs( p.x ), 0.0 ) / 4.5 ) * ( 0.65 + 0.35 * n.x * sign( p.x ) ); float hall = abs( p.x ) < 6.0 ? 1.25 : 1.0;
+    return uUpD * hall * ( 0.3 + 0.06 * n.y + w ) + uUpL * ( 0.78 + 0.16 * n.y + 0.06 * abs( n.x ) ); }
+  bool inPool( vec3 p ){ return p.x > ${f1(POOL.x0 - .02)} && p.x < ${f1(POOL.x1 + .02)} && p.z > ${f1(POOL.z0 - .02)} && p.z < ${f1(POOL.z1 + .02)}; }
 vec3 probeE( vec3 p, vec3 n ){ // irradiance from the baked L1 probes, pushed off the surface to avoid leaks
   p += n * 0.35; vec3 u = vec3( ( p.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( p.y + 0.0 ) / 3.0, ( p.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} );
   vec4 b = vec4( 0.886227, 1.023328 * n.y, 1.023328 * n.z, 1.023328 * n.x ), r, g, l;
@@ -43,13 +50,13 @@ vec3 probeE( vec3 p, vec3 n ){ // irradiance from the baked L1 probes, pushed of
 const START = ext => /* glsl */`#include <clipping_planes_fragment>
   gWP = cameraPosition - ( vViewPosition * mat3( viewMatrix ) );
   ${ext.hole ? 'if ( inPool( gWP ) ) discard;' : ''}
-  ${ext.wall ? /* glsl */`if ( uCut.w > 0.0 && gWP.y > 0.55 && gWP.y < 2.965 ) { // dither away walls between the camera and the player
+  ${ext.wall ? /* glsl */`if ( uCut.w > 0.0 && gWP.y - uCut.y > 0.55 && gWP.y - uCut.y < ( uCut.y > 1.0 ? 3.62 : 2.965 ) ) { // dither away walls between the camera and the player
     vec2 a = cameraPosition.xz, d = uCut.xz - a; float t = clamp( dot( gWP.xz - a, d ) / dot( d, d ), 0.0, 1.0 ), r = length( gWP.xz - a - d * t );
-    float along = dot( normalize( d ), uCut.xz - gWP.xz ), k = uCut.w * smoothstep( 1.75, 1.15, r ) * smoothstep( 0.1, 0.5, along ) * smoothstep( 0.55, 1.0, gWP.y );
+    float along = dot( normalize( d ), uCut.xz - gWP.xz ), k = uCut.w * smoothstep( 1.75, 1.15, r ) * smoothstep( 0.1, 0.5, along ) * smoothstep( 0.55, 1.0, gWP.y - uCut.y );
     k = smoothstep( 0.12, 0.88, k ); if ( k * 1.02 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) + 0.01 ) discard; }` : ''}`;
 // micro surface imperfections: smudges, fine scratches and dust break up every indoor highlight; the pool deck gets wet
 const MICRO = /* glsl */`#include <roughnessmap_fragment>
-  if ( inHouse( gWP ) ) {
+  if ( indoors( gWP ) ) {
     vec2 q = abs( vNormal.y ) > 2.0 ? gWP.xy : gWP.xz + gWP.y * vec2( 0.73, 0.41 );
     float fade = smoothstep( 14.0, 4.0, vViewPosition.z ), sm = wNoise( q * 2.3 ) * 0.6 + wNoise( q * 9.0 + 4.0 ) * 0.4, sc = smoothstep( 0.93, 1.0, wNoise( vec2( q.x * 160.0 + q.y * 40.0, q.y * 7.0 ) ) );
     roughnessFactor = clamp( roughnessFactor + ( ( sm - 0.45 ) * 0.22 + sc * 0.12 ) * fade * ( 1.0 - abs( roughnessFactor - 0.4 ) ), 0.03, 1.0 );
@@ -58,25 +65,25 @@ const MICRO = /* glsl */`#include <roughnessmap_fragment>
   }`;
 // rain outside: everything darkens, flat ground collects puddles, drops draw rings in them
 const WETG = /* glsl */`#include <metalnessmap_fragment>
-  if ( uRain > 0.02 && ! inHouse( gWP ) ) { vec3 gu = normalize( vNormal ) * mat3( viewMatrix ); float up = smoothstep( 0.4, 0.95, gu.y ); gPud = uRain * up * smoothstep( 0.44, 0.62, wNoise( gWP.xz * 0.35 ) * 0.7 + wNoise( gWP.xz * 1.7 ) * 0.3 ) * step( gWP.y, 0.4 );
+  if ( uRain > 0.02 && ! indoors( gWP ) ) { vec3 gu = normalize( vNormal ) * mat3( viewMatrix ); float up = smoothstep( 0.4, 0.95, gu.y ); gPud = uRain * up * smoothstep( 0.44, 0.62, wNoise( gWP.xz * 0.35 ) * 0.7 + wNoise( gWP.xz * 1.7 ) * 0.3 ) * step( gWP.y, 0.4 );
     float lawn = smoothstep( - 0.008, 0.012, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) ); gPud *= 1.0 - lawn; up *= 1.0 - 0.85 * lawn; // grass soaks the water up instead of mirroring the sky
     roughnessFactor = mix( roughnessFactor * ( 1.0 - 0.45 * uRain * up ), 0.05, gPud ); diffuseColor.rgb *= 1.0 - 0.34 * uRain * ( 0.4 + 0.6 * up ) - 0.2 * gPud; }`;
 const RINGS = /* glsl */`#include <emissivemap_fragment>
   if ( gPud > 0.05 ) { vec3 rn = vec3( 0.0 ); for ( int i = 0; i < 2; i ++ ) { vec2 g = gWP.xz * ( i == 0 ? 2.6 : 4.1 ) + float( i ) * 3.7, id = floor( g ); float t = fract( uTime * 0.9 + wHash( id ) ); vec2 q = fract( g ) - 0.5 - ( vec2( wHash( id + 1.3 ), wHash( id + 8.1 ) ) - 0.5 ) * 0.4; float d = length( q ), w = sin( ( d - t * 0.45 ) * 60.0 ) * smoothstep( 0.07, 0.0, abs( d - t * 0.45 ) ) * ( 1.0 - t ); rn.xz += q / max( d, 0.01 ) * w; }
     normal = normalize( mix( normal, normalize( vNormal ), gPud ) + mat3( viewMatrix ) * rn * 0.35 * gPud * smoothstep( 24.0, 8.0, vViewPosition.z ) ); }`;
 const GI = planar => /* glsl */`
-  if ( uGI > 0.0 && inHouse( gWP ) && gWP.y > -2.5 ) {
+  bool upst = inUp( gWP ); if ( uGI > 0.0 && inHouse( gWP ) && gWP.y > -2.5 || upst ) {
     vec3 wn = normalize( normal * mat3( viewMatrix ) ), gn = normalize( vNormal * mat3( viewMatrix ) ); if ( ! gl_FrontFacing ) gn = - gn;
-    vec3 pp = vec3( gWP.x, max( gWP.y, 0.05 ), gWP.z ), E = probeE( pp, wn );
-    if ( abs( gWP.y ) < 0.07 && gn.y > 0.9 ) { vec3 L = texture2D( uLM, vec2( ( gWP.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( gWP.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} ) ).rgb; E = L * L * 8.0; }
-    E *= uGI; irradiance = E; iblIrradiance = vec3( 0.0 );
+    vec3 pp = vec3( gWP.x, max( gWP.y, 0.05 ), gWP.z ), E = upst ? upE( gWP, wn ) : probeE( pp, wn );
+    if ( ! upst && abs( gWP.y ) < 0.07 && gn.y > 0.9 ) { vec3 L = texture2D( uLM, vec2( ( gWP.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( gWP.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} ) ).rgb; E = L * L * 8.0; }
+    if ( ! upst ) E *= uGI; irradiance = E; iblIrradiance = vec3( 0.0 );
     #ifdef USE_ENVMAP
     if ( uRoomOn > 0.5 ) { vec3 R = normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) );
       // parallax-correct the room probe against the room box
       vec3 a = ( uRoomB - gWP ) / R, b = ( uRoomA - gWP ) / R, m = max( a, b ); float t = min( min( m.x, m.y ), m.z ); bool in_ = all( greaterThan( gWP, uRoomA - 0.3 ) ) && all( lessThan( gWP, uRoomB + 0.3 ) );
       vec3 q = in_ ? gWP + R * max( t, 0.0 ) - uRoomC : R; float lum = dot( E, vec3( 0.33 ) ); vec3 pr = textureLod( uRoom, vec3( - q.x, q.yz ), sqrt( material.roughness ) * 5.0 ).rgb;
       radiance = min( in_ ? pr : E * 0.318, vec3( 12.0 ) );
-      ${planar ? /* glsl */`if ( uPlanarOn > 0.5 && gn.y > 0.9 && abs( gWP.y ) < 0.07 && material.roughness < 0.6 ) { vec4 c = uPlanarM * vec4( gWP, 1.0 ); vec2 uv = c.xy / c.w + ( wn.xz - gn.xz ) * 0.12; float rr = material.roughness;
+      ${planar ? /* glsl */`if ( uPlanarOn > 0.5 && gn.y > 0.9 && abs( gWP.y - uFloorY ) < 0.07 && material.roughness < 0.6 ) { vec4 c = uPlanarM * vec4( gWP, 1.0 ); vec2 uv = c.xy / c.w + ( wn.xz - gn.xz ) * 0.12; float rr = material.roughness;
         vec3 pl = textureLod( uPlanar, uv, clamp( rr * 7.0, 0.0, 5.0 ) ).rgb; radiance = mix( min( pl, vec3( 12.0 ) ), radiance, smoothstep( 0.42, 0.6, rr ) ); }` : ''}
     }
     #ifdef USE_CLEARCOAT
@@ -122,6 +129,23 @@ const dropsPatch = f => f.replace('#include <normal_fragment_maps>', /* glsl */`
       float life = fract( wHash( id + 4.7 ) + uTime * 0.11 ), r = ( 0.12 + 0.2 * wHash( id + 2.2 ) ) * smoothstep( 0.0, 0.2, life ) * smoothstep( 1.0, 0.8, life ) * step( wHash( id + 6.6 ), 0.35 + 0.45 * uRain ), d = length( q ); float m = smoothstep( r, r * 0.6, d ) * step( 0.02, r ); bead = max( bead, m ); sl += q / max( r, 0.05 ) * m; }
     normal = normalize( normal + mat3( viewMatrix ) * vec3( sl.x, 0.0, sl.y ) * 0.55 ); diffuseColor.a = mix( diffuseColor.a, 0.5, bead * 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.23, 0.26 ), bead * ( 0.35 + 0.65 * smoothstep( 0.1, 0.9, length( sl ) ) ) ); }`);
 
+// the sea: rolling swell and ripples in the normal, colour from depth, a foam line that runs up the beach and streaks of coloured light at night
+const seaPatch = f => f.replace('bool inHouse(', `
+uniform float uSeaN; uniform vec3 uSeaA, uSeaAC, uSeaB, uSeaBC; float gFoam = 0.0; vec3 gSea = vec3( 0.0 );
+vec2 seaG( vec2 p, float t ) { vec2 g = vec2( 0.0 ); g += vec2( 0.9, 0.35 ) * cos( dot( p, vec2( 0.9, 0.35 ) ) * 0.55 + t * 0.9 ) * 0.045; g += vec2( 0.6, -0.8 ) * cos( dot( p, vec2( 0.6, -0.8 ) ) * 1.1 + t * 1.3 ) * 0.04; float e = 0.06; vec2 a = p * 1.7 + vec2( t * 0.55, t * 0.2 ), b = p * 4.3 - vec2( t * 0.5, t * 0.7 ); float n0 = wNoise( a ), m0 = wNoise( b ); g += vec2( wNoise( a + vec2( e, 0.0 ) ) - n0, wNoise( a + vec2( 0.0, e ) ) - n0 ) * 1.7; g += vec2( wNoise( b + vec2( e, 0.0 ) ) - m0, wNoise( b + vec2( 0.0, e ) ) - m0 ) * 1.0; return g; }
+bool inHouse(`)
+  .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ vec2 p = gWP.xz; float dist = vViewPosition.z, k = 1.0 / ( 1.0 + max( dist, 0.0 ) * 0.035 ); vec2 g = seaG( p, uTime ) * mix( 0.45, 1.9, k ); normal = normalize( mat3( viewMatrix ) * normalize( vec3( -g.x, 1.0, -g.y ) ) );
+  float edge = p.x - 229.6 - 1.5 * sin( uTime * 0.42 + p.y * 0.05 ) - 0.9 * wNoise( vec2( p.y * 0.35, uTime * 0.25 ) ), deep = smoothstep( 0.0, 30.0, p.x - 231.0 );
+  float lace = wNoise( p * vec2( 1.6, 1.1 ) + vec2( uTime * 0.25, 0.0 ) ) * 0.6 + wNoise( p * 4.2 ) * 0.4, beach = step( 10.0, p.y ) * step( p.y, 178.0 ); gFoam = beach * max( smoothstep( 1.5, 0.0, abs( edge - 0.7 ) ) * smoothstep( 0.32, 0.6, lace ), smoothstep( 0.8, 0.0, abs( edge - 6.5 - 2.0 * sin( p.y * 0.07 + uTime * 0.2 ) ) ) * smoothstep( 0.5, 0.75, lace ) * 0.7 );
+  diffuseColor.rgb = mix( vec3( 0.16, 0.42, 0.40 ), vec3( 0.012, 0.075, 0.115 ), deep ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.92, 0.94 ), clamp( gFoam, 0.0, 1.0 ) ); roughnessFactor = mix( roughnessFactor, 0.7, clamp( gFoam, 0.0, 1.0 ) ) + 0.06 * ( 1.0 - k );
+  vec3 V = normalize( gWP - cameraPosition ), n2 = normalize( vec3( -g.x * 1.2, 1.0, -g.y * 1.2 ) ), r = reflect( V, n2 ); r.y = abs( r.y ); vec3 da = normalize( uSeaA - gWP ), db = normalize( uSeaB - gWP ); float ha = dot( normalize( r.xz ), normalize( da.xz ) ), hb = dot( normalize( r.xz ), normalize( db.xz ) );
+  gSea = uSeaAC * pow( max( ha, 0.0 ), 60.0 ) * exp( - pow( ( r.y - da.y ) * 3.0, 2.0 ) ) * 0.35 + uSeaBC * pow( max( hb, 0.0 ), 90.0 ) * exp( - pow( ( r.y - db.y ) * 3.0, 2.0 ) ) * 0.5; }`)
+  .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gSea * ( 1.0 - gFoam );').replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectSpecular *= uSeaN;');
+// wet sand where the waves have just been
+const sandPatch = f => f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{ float e = gWP.x - 228.2 - 1.2 * sin( uTime * 0.42 - 0.7 + gWP.z * 0.05 ) - 0.8 * wNoise( vec2( gWP.z * 0.35, 3.0 ) ), w = smoothstep( -1.6, 0.4, e ) * step( 6.0, gWP.z ) * step( gWP.z, 182.0 ); diffuseColor.rgb *= mix( 0.92 + 0.12 * wNoise( gWP.xz * 0.6 ), 0.55, w ); roughnessFactor = mix( roughnessFactor, 0.28, w ); }`);
+
 const registered = new WeakSet();
 export function register(mat, ext = {}) {
   if (registered.has(mat)) return mat;
@@ -138,10 +162,12 @@ export function register(mat, ext = {}) {
     f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf, ext.human));
     if (ext.pom) f = pomPatch(f, shader, ext.pom);
     if (ext.flake) f = flakePatch(f, shader, ext.flake);
+    if (ext.forged) f = forgedPatch(f, shader);
     if (ext.drops) f = dropsPatch(f); else if (!ext.human && !ext.fur && !ext.leaf) f = f.replace('#include <metalnessmap_fragment>', WETG).replace('#include <emissivemap_fragment>', RINGS);
+    if (ext.sea) f = seaPatch(f); if (ext.sand) f = sandPatch(f);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.human ? 'M' + ext.human.kind : '');
+  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
 }
 
@@ -167,11 +193,12 @@ const poreTex = (() => { let t; return () => { if (t) return t; // cellular pore
 function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   const head = o.kind === 'head'; Object.assign(shader.uniforms, o.u, { tPore: { value: poreTex() } });
   if (o.kind === 'body') shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBd = position;');
-  if (o.sway) { shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uSwayA, uSwayB; uniform vec4 uTie; uniform float uTime;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
-  { float s = _sway > 1.001 ? _sway - 1.002 : _sway; vec3 o = mix( uSwayA, uSwayB, s ) * s; o.xz += vec2( sin( uTime * 1.7 + position.z * 14.0 ), cos( uTime * 1.3 + position.x * 17.0 ) ) * 0.004 * s; mvPosition.xyz += ( viewMatrix * vec4( o, 0.0 ) ).xyz; mvPosition.xyz = mix( mvPosition.xyz, ( viewMatrix * vec4( uTie.xyz, 1.0 ) ).xyz, uTie.w * smoothstep( 0.03, 0.15, s ) * step( _sway, 1.001 ) ); gl_Position = projectionMatrix * mvPosition; }`); }
+  if (head) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vHd = position.z;');
+  if (o.sway) { shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uSwayA, uSwayB; uniform float uTime;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+  { float s = _sway > 1.001 ? _sway - 1.002 : _sway; vec3 o = mix( uSwayA, uSwayB, s ) * s; o.xz += vec2( sin( uTime * 1.7 + position.z * 14.0 ), cos( uTime * 1.3 + position.x * 17.0 ) ) * 0.004 * s; mvPosition.xyz += ( viewMatrix * vec4( o, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }`); }
   f = f.replace('#include <common>', /* glsl */`#include <common>
   uniform sampler2D tPore; uniform float uWetMe; float gSkin = 0.0, gHair = 0.0, gEye = 0.0, gThin = 0.0, gStrand = 0.0;
-  ${head ? 'uniform sampler2D tWr; uniform vec3 uWr;' : ''} ${o.kind === 'body' ? 'uniform vec3 uTop, uBot; uniform vec2 uTint; uniform vec4 uPat, uShoe; varying vec3 vBd; float gCloth = 0.0;' : ''}`);
+  ${head || o.kind === 'hair' ? 'uniform vec3 uHair; vec3 dye( float l ) { return uHair * mix( 0.28, 1.35, smoothstep( 0.0, 0.16, l ) ); }' : ''} ${head ? 'uniform sampler2D tWr; uniform vec3 uWr, uTied; uniform vec4 uLip; varying float vHd;' : ''} ${o.kind === 'body' ? 'uniform vec3 uTop, uBot; uniform vec2 uTint; uniform vec4 uPat, uShoe; uniform float uTights; varying vec3 vBd; float gCloth = 0.0;' : ''}`);
   if (head) f = f.replace('#include <map_fragment>', /* glsl */`
   vec2 eUv = vMapUv; float iris = 9.0;
   if ( vMapUv.x > 0.198 && vMapUv.x < 0.326 && vMapUv.y > 0.855 ) { // the iris sits behind the cornea: bend the view ray and walk to it
@@ -179,7 +206,7 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
     if ( iris < 1.25 ) { mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); vec3 v = normalize( normalize( vViewPosition ) * tb ), r = refract( - v, vec3( 0.0, 0.0, 1.0 ), 1.0 / 1.376 ); eUv += r.xy / max( - r.z, 0.4 ) * 0.42 * smoothstep( 1.25, 0.55, iris ) * 0.0195; }
   }
   { vec4 c = textureGrad( map, eUv, dFdx( vMapUv ), dFdy( vMapUv ) ); if ( iris < 9.0 ) { c.rgb *= mix( 1.0, 0.45, smoothstep( 0.82, 1.0, iris ) * smoothstep( 1.3, 1.02, iris ) ); if ( iris < 0.95 ) c.rgb *= 1.35; } diffuseColor *= c; }`);
-  if (o.kind === 'hair') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gHair = 1.0; gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 60.0, 3.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = min( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) * 0.45, 0.022 ) * vec3( 0.95, 0.96, 1.05 ) * mix( 1.0, 0.55, uWetMe );'); // strands shadow each other, a full mirror of the room turns black hair brown
+  if (o.kind === 'hair') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gHair = 1.0; gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 60.0, 3.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) * mix( 1.0, 0.55, uWetMe );'); // strands shadow each other, a full mirror of the room turns black hair brown
   if (head || o.kind === 'hair') f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
   { float hs = dot( reflectedLight.directSpecular, vec3( 0.333 ) ); hs = 0.05 * hs / ( hs + 0.16 ); vec3 is = vec3( dot( reflectedLight.indirectSpecular, vec3( 0.333 ) ) ) * vec3( 0.26, 0.27, 0.3 ); reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, is, gHair ); reflectedLight.directSpecular = mix( reflectedLight.directSpecular, hs * vec3( 0.94, 0.97, 1.06 ), gHair ); }
   #ifdef USE_CLEARCOAT
@@ -188,20 +215,21 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   if (o.kind === 'npc') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gSkin = smoothstep( 0.02, 0.08, diffuseColor.r - diffuseColor.b ) * smoothstep( 0.1, 0.25, diffuseColor.r );');
   if (o.kind === 'head' || o.kind === 'body') f = f.replace('#include <roughnessmap_fragment>', /* glsl */`
   vec4 pk = texture2D( roughnessMap, vRoughnessMapUv ); float roughnessFactor = roughness * pk.g; gSkin = pk.r;
-  ${head ? /* glsl */`gEye = smoothstep( 0.85, 0.95, pk.b ); gHair = smoothstep( 0.55, 0.68, pk.b ) * ( 1.0 - gEye ) * step( pk.r, 0.6 ); gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 40.0, 4.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = mix( diffuseColor.rgb, min( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) * 0.45, 0.022 ) * vec3( 0.95, 0.96, 1.05 ), gHair ); gThin = gSkin * smoothstep( 0.16, 0.24, abs( vMapUv.x - 0.5 ) ) * 0.8;`
+  ${head ? /* glsl */`gEye = smoothstep( 0.85, 0.95, pk.b ); gHair = smoothstep( 0.55, 0.68, pk.b ) * ( 1.0 - gEye ) * step( pk.r, 0.6 ); { float k = gHair * uTied.z * smoothstep( uTied.x, uTied.y, vHd ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.72, 0.52, 0.43 ), k ); gSkin = mix( gSkin, 0.85, k ); roughnessFactor = mix( roughnessFactor, 0.55, k ); gHair *= 1.0 - k; } gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 40.0, 4.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = mix( diffuseColor.rgb, dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), gHair ); { vec2 lp = ( vMapUv - vec2( 0.499, 0.411 ) ) / vec2( 0.054, 0.024 ), ck = ( vec2( abs( vMapUv.x - 0.5 ), vMapUv.y ) - vec2( 0.09, 0.35 ) ) / vec2( 0.045, 0.045 ); float red = smoothstep( 0.03, 0.12, diffuseColor.r - diffuseColor.g ), lipK = smoothstep( 1.0, 0.75, dot( lp, lp ) ); vec3 lc = uLip.rgb * ( 0.35 + dot( diffuseColor.rgb, vec3( 0.45 ) ) ); diffuseColor.rgb = mix( diffuseColor.rgb, lc, uLip.w * lipK * ( 0.55 + 0.45 * red ) ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.05, 0.72, 0.7 ), uLip.w * 0.5 * smoothstep( 1.0, 0.0, length( ck ) ) ); } gThin = gSkin * smoothstep( 0.16, 0.24, abs( vMapUv.x - 0.5 ) ) * 0.8;`
     : /* glsl */`{ float tp = smoothstep( 0.75, 0.95, pk.b ), bt = smoothstep( 0.35, 0.48, pk.b ) * ( 1.0 - tp ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, uTop * clamp( l * 4.6, 0.0, 1.5 ), tp * uTint.x ); diffuseColor.rgb = mix( diffuseColor.rgb, uBot * clamp( l * 9.0, 0.0, 1.7 ), bt * uTint.y );
       // outfits: 1 pyjama stars, 2 sailor stripes, 3 surf suit with colour blocks; uPat.yzw is the accent colour
       float hgt = vBd.z * 0.86 + 0.86, cl = max( tp * uTint.x, bt * uTint.y ), sh = 1.0 - max( tp, bt ); gCloth = cl; vec3 ac = uPat.yzw * clamp( l * 4.6 + 0.35 * bt, 0.45, 1.3 );
       if ( uPat.x > 0.5 && uPat.x < 1.5 ) { vec2 g = vMapUv * 34.0; g.x += 0.5 * mod( floor( g.y ), 2.0 ); vec2 q = fract( g ) - 0.5; float an = atan( q.y, q.x ), st = length( q ) * ( 1.0 + 0.32 * cos( an * 5.0 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, ac, cl * smoothstep( 0.2, 0.15, st ) ); }
       else if ( uPat.x > 1.5 && uPat.x < 2.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, ac, tp * smoothstep( 0.4, 0.46, abs( fract( hgt * 21.0 ) - 0.5 ) + 0.16 ) );
       else if ( uPat.x > 2.5 ) { float bl = max( smoothstep( 1.21, 1.215, hgt ) * tp, smoothstep( 0.012, 0.008, abs( hgt - 1.2 ) ) ); diffuseColor.rgb = mix( mix( diffuseColor.rgb, uBot * 0.42 + 0.004, cl * ( 1.0 - bl ) ), mix( uTop * 0.8, uPat.yzw, smoothstep( 0.014, 0.01, abs( hgt - 1.205 ) ) ), cl * bl ); roughnessFactor = mix( roughnessFactor, 0.42, cl ); }
+      if ( uTights > 0.5 ) { float w = bt * smoothstep( 1.2, 1.1, hgt ); diffuseColor.rgb = mix( diffuseColor.rgb, uBot * 0.9 + 0.003, w ); gCloth = max( gCloth, w ); roughnessFactor = mix( roughnessFactor, 0.78, w ); }
       if ( hgt < 0.13 && sh > 0.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, uShoe.rgb * clamp( l * 2.0 + 0.4, 0.4, 1.2 ), uShoe.w * ( 1.0 - gSkin ) ); }`}
   { float dry = 1.0 - gSkin; roughnessFactor = mix( roughnessFactor, mix( 0.22, 0.3, dry ), uWetMe * ( 1.0 - gEye ) * 0.85 ); diffuseColor.rgb *= mix( 1.0, mix( 0.94, 0.5, dry ), uWetMe * ( 1.0 - gEye ) ); }`);
-  if (o.kind !== 'hair') f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+  if (o.kind !== 'hair' && o.kind !== 'cloth') f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
   { vec2 pu = vMapUv * ${head ? '34.0' : '46.0'}; float px = length( fwidth( pu ) ); vec3 p = texture2D( tPore, pu ).xyz * 2.0 - 1.0; mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); // micro normals: pores and fine creases
     float k = gSkin * smoothstep( 0.35, 0.02, px ) * 0.34; vec2 w = p.xy * k;
     ${head ? /* glsl */`if ( dot( uWr, vec3( 1.0 ) ) > 0.01 ) { vec2 e = vec2( 1.0 / 512.0, 0.0 ); w += vec2( dot( texture2D( tWr, vMapUv + e ).rgb - texture2D( tWr, vMapUv - e ).rgb, uWr ), dot( texture2D( tWr, vMapUv + e.yx ).rgb - texture2D( tWr, vMapUv - e.yx ).rgb, uWr ) ) * 0.9; } // wrinkle maps driven by the facial rig` : ''}
-    ${o.kind === 'body' ? 'if ( uPat.x > 2.5 ) normal = normalize( mix( normal, normalize( vNormal ), 0.7 * gCloth ) );' : ''} normal = normalize( normal + tb * vec3( w, 0.0 ) ); }`);
+    ${o.kind === 'body' ? 'if ( uPat.x > 2.5 || uTights > 0.5 ) normal = normalize( mix( normal, normalize( vNormal ), 0.7 * gCloth ) );' : ''} normal = normalize( normal + tb * vec3( w, 0.0 ) ); }`);
   if (head) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= gEye; material.clearcoatRoughness = 0.03;');
   return f;
 }
@@ -257,6 +285,17 @@ function pomPatch(f, shader, o) {
   return f;
 }
 
+/* ---- forged carbon: overlapping chips of fibre, each one catches the light at its own angle ---- */
+function forgedPatch(f, shader) {
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFC = position;');
+  f = f.replace('#include <common>', '#include <common>\nvarying vec3 vFC; float gChip = 0.0; vec2 gTilt = vec2( 0.0 );').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+  { vec2 p = vec2( vFC.x + vFC.y * 0.71, vFC.z + vFC.y * 0.63 ); float px = length( fwidth( p ) ) * 26.0; vec3 b = vec3( 0.0 ); float w0 = -1.0;
+    for ( int i = 0; i < 4; i ++ ) { float a = float( i ) * 0.83 + 0.4, c = cos( a ), s = sin( a ); vec2 q = mat2( c, s, -s, c ) * p * vec2( 24.0, 44.0 ) + float( i ) * 5.7, id = floor( q ); float h = wHash( id + float( i ) * 31.0 ); if ( h > w0 ) { w0 = h; b = vec3( wHash( id + 3.1 ), wHash( id + 7.7 ), wHash( id + 1.9 ) ); } }
+    float k = smoothstep( 2.4, 0.4, px ); gChip = mix( 0.42, b.x, k ); gTilt = ( b.yz - 0.5 ) * k; diffuseColor.rgb = vec3( 0.012 + 0.085 * gChip * gChip ); }`)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize( normal + mat3( viewMatrix ) * vec3( gTilt.x, 0.0, gTilt.y ) * 0.35 );');
+  return f;
+}
+
 /* ---- metallic flake under clearcoat ---- */
 function flakePatch(f, shader, o) {
   shader.uniforms.flakeScale = { value: o.scale || 950 };
@@ -267,6 +306,8 @@ function flakePatch(f, shader, o) {
   varying vec3 vFlakeP; uniform float flakeScale, uFlake;
   vec3 fHash( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.xxy + p.yxx ) * p.zyx ); }
   float gFlake = 0.0;`);
+  if (o.fade) { Object.assign(shader.uniforms, o.fade); f = f.replace('uniform float flakeScale, uFlake;', 'uniform float flakeScale, uFlake, uFade; uniform vec3 uGB;').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+  { float gy = vFlakeP.y + 0.05 * sin( vFlakeP.z * 1.4 + 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, uGB, uFade * smoothstep( 0.6, 0.98, gy ) ); } // colour at the sills, black at the shoulders`); }
   // only the base layer is disturbed; clearcoatNormal is computed separately and stays mirror smooth
   f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
   {
@@ -311,6 +352,6 @@ export function scanMat(name, size, depth, o = {}) {
   if (o.flat || QUAL.low) { m.normalScale.setScalar(o.normal ?? 1); return register(m, { hole: o.hole, wall: o.wall, planar: o.planar }); }
   return register(m, { hole: o.hole, pom: { map: scanTex(name + '_disp'), depth, perMetre: 1 / size, macro: o.macro } });
 }
-export function paintMat(color) {
-  return register(new T3.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.02 }), { flake: {} });
+export function paintMat(color, o = {}) {
+  return register(new T3.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.02 }), { flake: { fade: o.fade } });
 }

@@ -1,13 +1,13 @@
 // Player car physics: four suspension rays, load-dependent tyres with a friction circle, Ackermann steering, speed-sensitive lock.
 // Runs at a fixed 120 Hz whatever the frame rate, then hands the pose to the renderer.
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), G = 9.81, H = 1 / 120;
-const M = 1380, IZ = 2100, IP = 1900, IR = 560, HCG = .46, K = 40000, DAMP = 3600, REST = M * G / 4 / K, WB = 2.8, TR = 1.9, RAD = .385;
+const M = 1380, IZ = 2100, IP = 1900, IR = 560, HCG = .46, K = 40000, DAMP = 3600, REST = M * G / 4 / K, WB = 2.98, TR = 1.76, RAD = .41;
 const GEAR = [3.1, 2.05, 1.48, 1.12, .9, .74], FINAL = 3.9, IDLE = 850, RED = 7200;
-export const WHEELS = [[TR / 2, 1.49], [-TR / 2, 1.49], [TR / 2, -1.31], [-TR / 2, -1.31]];
+export const WHEELS = [[TR / 2, 1.5], [-TR / 2, 1.5], [TR / 2, -1.48], [-TR / 2, -1.48]];
 export function vehicle(ground, solid) {
   const s = { x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, vy: 0, pitch: 0, roll: 0, yv: 0, pv: 0, rv: 0, v: 0, steer: 0, wheel: [0, 0], comp: [REST, REST, REST, REST], load: [0, 0, 0, 0], spin: [0, 0, 0, 0], slip: 0, rpm: IDLE, gear: 1, throttle: 0, brake: 0, air: 0, hit: 0, gLong: 0, gLat: 0 }; let acc = 0, shift = 0, lastV = 0, lastL = 0;
   const probe = (x, z) => solid(x, z);
-  const around = [[.95, 2.25], [-.95, 2.25], [.95, -1.8], [-.95, -1.8], [0, 2.35], [0, -1.9], [1.05, .3], [-1.05, .3]];
+  const around = [[.9, 2.4], [-.9, 2.4], [.9, -2.35], [-.9, -2.35], [0, 2.55], [0, -2.5], [1.02, .6], [-1.02, .6], [1.02, -.8], [-1.02, -.8]];
   const touches = (x, z, h) => { const fx = Math.sin(h), fz = Math.cos(h); let n = 0, ax = 0, az = 0; for (const [a, b] of around) { const px = fx * b + fz * a, pz = fz * b - fx * a; if (probe(x + px, z + pz)) { n++; ax += px; az += pz; } } return n ? [ax / n, az / n] : null; };
   function step(i) {
     const fx = Math.sin(s.h), fz = Math.cos(s.h), lx = fz, lz = -fx, vf = s.vx * fx + s.vz * fz, vl = s.vx * lx + s.vz * lz, sp = Math.abs(vf);

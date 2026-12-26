@@ -3,11 +3,12 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, camera, renderer, gfx, FX } from './gfx.js';
-import { register, U, HOUSE, POOL, QUAL } from './materials.js';
+import { register, scanned, U, HOUSE, POOL, QUAL } from './materials.js';
 import { A, TEX, bake } from './assets.js';
 import { mirror } from './water.js';
 
 const PI = Math.PI, m4 = new T.Matrix4(), e = new T.Euler(), q = new T.Quaternion(), P = new T.Vector3(), S = new T.Vector3();
+export const roomProps = {}; // scanned decoration of the mansion rooms, shown and hidden from mansion.js
 export const ROOMS = [ // name, x0, z0, x1, z1, skylights [x, z, w, d]
   ['bedroom', -10, -7, -3, 0, [[-6.4, -4.6, 1.5, 2.6]]], ['hall', -3, -7, 3, 0, [[0, -3.4, 1.6, 3.2]]], ['kitchen', 3, -7, 10, 0, [[6.4, -4.6, 3, 1.6]]], ['living', -10, 0, 10, 7, [[-5.6, 1.6, 3.4, 1.6], [4.6, 2, 3.4, 1.6]]], ['bath', -10, 7, -3, 14, [[-7, 9.6, 1.6, 1.6]]], ['fun', -3, 7, 10, 14, [[1, 9.4, 1.6, 2.6], [6.6, 9.4, 1.6, 2.6]]],
   ['cinema', 10, -7, 24, 4, [[12.6, 1.6, 1.5, 1.5]]], ['library', 24, -7, 36, 4, [[27, -2, 1.7, 3], [33, -2, 1.7, 3]]], ['spa', 36, -7, 46, 4, [[39.2, -2.6, 2.6, 2.6]]], ['pool', 10, 4, 46, 14, [[17, 7.4, 3.4, 2.4], [22.5, 7.4, 3.4, 2.4], [28, 7.4, 3.4, 2.4], [33.5, 7.4, 3.4, 2.4], [39, 7.4, 3.4, 2.4]]],
@@ -19,7 +20,7 @@ export const roomAt = (x, z) => ROOMS.find(r => x >= r[1] && x <= r[3] && z >= r
 const cache = {};
 export function surf(name, size, o = {}) { // o: color, rough, normal, planar, wall, hole, sheen
   const k = name + size + JSON.stringify(o); if (cache[k]) return cache[k];
-  const t = TEX[name], m = new T.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, roughnessMap: t.rough, roughness: o.rough ?? 1, color: o.color ?? 0xffffff, side: o.side ?? T.FrontSide }); m.normalScale.setScalar(o.normal ?? 1); m.userData.size = size; m.userData.ext = { planar: o.planar, wall: o.wall, hole: o.hole }; return cache[k] = register(m, m.userData.ext);
+  const t = TEX[name] || { diff: scanned[name + '_diff'], nor: scanned[name + '_nor'], rough: scanned[name + '_rough'] }, m = new T.MeshStandardMaterial({ map: t.diff, normalMap: t.nor, roughnessMap: t.rough, roughness: o.rough ?? 1, color: o.color ?? 0xffffff, side: o.side ?? T.FrontSide, vertexColors: !!o.vc }); m.normalScale.setScalar(o.normal ?? 1); m.userData.size = size; m.userData.ext = { planar: o.planar, wall: o.wall, hole: o.hole }; return cache[k] = register(m, m.userData.ext);
 }
 export function uvBox(g, size) { const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = Math.abs(n.getX(i)), y = Math.abs(n.getY(i)), z = Math.abs(n.getZ(i)); if (y >= x && y >= z) u.setXY(i, p.getX(i) / size, p.getZ(i) / size); else if (x >= z) u.setXY(i, p.getZ(i) / size, p.getY(i) / size); else u.setXY(i, p.getX(i) / size, p.getY(i) / size); } return g; }
 
@@ -30,7 +31,7 @@ const decor = () => { const t = TEX.decor; return decorM ??= register(new T.Mesh
 // a prop that can be moved around while playing
 export function propMesh(name, tint = 0xffffff) { const g = propGeo(name).clone(), n = g.attributes.position.count, c = new T.Color(tint), col = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(col, i * 3); g.setAttribute('color', new T.BufferAttribute(col, 3)); const m = new T.Mesh(g, decor()); m.castShadow = m.receiveShadow = true; return m; }
 export function place(name, x, y, z, ry = 0, s = 1, o = {}) { if (!propGeo(name)) return;
-  const g = geos[name].clone(); g.applyMatrix4(m4.compose(P.set(x, y, z), q.setFromEuler(e.set(o.rx || 0, ry, o.rz || 0, 'YXZ')), S.set(s, s * (o.sy || 1), s))); const c = new T.Color(o.tint ?? 0xffffff), n0 = g.attributes.position.count, col = new Float32Array(n0 * 3); for (let i = 0; i < n0; i++) c.toArray(col, i * 3); g.setAttribute('color', new T.BufferAttribute(col, 3)); const r = roomAt(x, z)?.[0] || 'out'; (put[r] ??= []).push(g); return g; }
+  const g = geos[name].clone(); g.applyMatrix4(m4.compose(P.set(x, y, z), q.setFromEuler(e.set(o.rx || 0, ry, o.rz || 0, 'YXZ')), S.set(s, s * (o.sy || 1), s))); const c = new T.Color(o.tint ?? 0xffffff), n0 = g.attributes.position.count, col = new Float32Array(n0 * 3); for (let i = 0; i < n0; i++) c.toArray(col, i * 3); g.setAttribute('color', new T.BufferAttribute(col, 3)); const r = o.room || roomAt(x, z)?.[0] || 'out'; (put[r] ??= []).push(g); return g; }
 // books are instanced boxes with rounded spines
 const books = []; export function shelfBooks(x0, x1, y, z, face = 1, hmax = .3) { let x = x0; while (x < x1 - .03) { const w = .018 + Math.random() * .034, h = hmax * (.68 + Math.random() * .3), d = .15 + Math.random() * .05; if (Math.random() < .07) { x += .05 + Math.random() * .12; continue; } books.push([x + w / 2, y + h / 2, z + face * -.01 * Math.random(), w * .94, h, d, Math.random() < .06 ? .14 : 0]); x += w; } }
 // a row of books along z on a case that faces -x
@@ -82,31 +83,32 @@ const crt = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType, generateMi
 const LINKS = { bedroom: ['hall'], hall: ['living'], kitchen: ['hall', 'living', 'cinema'], living: ['fun', 'guest'], fun: ['bath', 'pool'], cinema: ['library', 'pool'], library: ['spa', 'pool'], spa: ['pool'], guest: ['studio', 'games'], studio: ['dressing', 'games'], dressing: ['games'] };
 const near = {}; for (const r of ROOMS) near[r[0]] = new Set([r[0]]); for (const a in LINKS) for (const b of LINKS[a]) { near[a].add(b); near[b].add(a); } const near2 = {}; for (const a in near) { near2[a] = new Set(near[a]); for (const b of near[a]) for (const c of near[b]) near2[a].add(c); }
 const parts = []; let pvs = '';
-export function occlusion(x, z, inside, cam) { // x,z = player; returns true when the outdoors can be skipped
+export function occlusion(x, z, inside, cam, up = 0) { // x,z = player; returns true when the outdoors can be skipped. up: 1 = on the terrace, 2 = inside the mansion
+  if (up) { if (pvs !== 'up') { pvs = 'up'; for (const p of parts) p.visible = false; } if (up < 2) return false; cam.getWorldDirection(P); return P.z < -.35; }
   const r = inside ? roomAt(x, z)?.[0] : null, key = inside ? r : Math.round(x / 6) + '|' + Math.round(z / 6); if (key !== pvs && (r || !inside)) { pvs = key;
     for (const p of parts) { const q = p.userData.room, R = ROOMS.find(o => o[0] === q); if (!R) continue; const d = Math.hypot(Math.max(R[1] - x, 0, x - R[3]), Math.max(R[2] - z, 0, z - R[4])); p.visible = inside ? near[r].has(q) || near2[r].has(q) && d < (p.userData.prop ? 9 : 22) : p.userData.prop ? d < 24 && R[4] > 6 : d < 70; } }
   if (!inside || cam.position.z > 13.6) return false; cam.getWorldDirection(P); return P.z < -.35 && cam.position.y < 2.95; // facing away from the street windows
 }
 let cur = null, face = 0, todo = 0, stamp = '';
-export function updateHouse(x, z, inside, camY) {
-  gfx.indoor = inside; roof.shell.visible = !inside || camY < 2.95; const r = inside ? roomAt(x, z) : null; const st = (r?.[0] || '') + gfx.phase; if (r && st !== stamp) { stamp = st; cur = r; todo = 6; face = 0; }
+export function updateHouse(x, z, inside, camY, up = null, fy = 0) { // up = the mansion room she is in, fy = height of its floor
+  gfx.indoor = inside || !!up; roof.shell.visible = up ? false : !inside || camY < 2.95; U.uFloorY.value = up ? up.y0 > 5 || fy < up.y0 + 3 ? up.y0 : fy : 0; const r = up || (inside ? roomAt(x, z) : null); const st = (r?.[0] || '') + gfx.phase; if (r && st !== stamp) { stamp = st; cur = r; todo = 6; face = 0; }
   if (!r) { U.uRoomOn.value = 0; stamp = ''; }
 }
 gfx.probe = () => { // refresh one face per frame after entering a room
-  if (!todo || !cur) return; const [, x0, z0, x1, z1] = cur; cc.position.set((x0 + x1) / 2, 1.5, (z0 + z1) / 2); if (cur[0] === 'pool') cc.position.z = 5.4; cc.updateMatrixWorld(true); const was = roof.shell.visible, on = U.uRoomOn.value, cut = U.uCut.value.w; roof.shell.visible = true; U.uRoomOn.value = 0; U.uCut.value.w = 0; const pl = U.uPlanarOn.value; U.uPlanarOn.value = 0; const rm = U.uRoom.value; U.uRoom.value = null;
+  if (!todo || !cur) return; const [, x0, z0, x1, z1] = cur, y0 = cur.y0 || 0; cc.position.set((x0 + x1) / 2, y0 + 1.6, (z0 + z1) / 2); if (cur[0] === 'foyer') cc.position.set(0, U.uFloorY.value + 2.1, 1.6); if (cur[0] === 'pool') cc.position.z = 5.4; cc.updateMatrixWorld(true); const was = roof.shell.visible, on = U.uRoomOn.value, cut = U.uCut.value.w; roof.shell.visible = !y0; U.uRoomOn.value = 0; U.uCut.value.w = 0; const pl = U.uPlanarOn.value; U.uPlanarOn.value = 0; const rm = U.uRoom.value; U.uRoom.value = null;
   crt.texture.generateMipmaps = todo === 1; renderer.setRenderTarget(crt, face); renderer.clear(); renderer.render(scene, cc.children[face]); face++; todo--; U.uRoom.value = rm; U.uCut.value.w = cut; U.uPlanarOn.value = pl; roof.shell.visible = was; U.uRoomOn.value = on;
-  if (!todo) { U.uRoom.value = crt.texture; U.uRoomC.value.copy(cc.position); U.uRoomA.value.set(x0, 0, z0); U.uRoomB.value.set(x1, TOP, z1); U.uRoomOn.value = FX.probes ? 1 : 0; }
+  if (!todo) { U.uRoom.value = crt.texture; U.uRoomC.value.copy(cc.position); U.uRoomA.value.set(x0, y0, z0); U.uRoomB.value.set(x1, cur.y1 || TOP, z1); U.uRoomOn.value = FX.probes ? 1 : 0; }
 };
 
 /* ---------- planar floor reflections: the house mirrored at floor level every other frame, blurred by roughness through its mips ---------- */
 const frt = new T.WebGLRenderTarget(640, 360, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter }); let odd = 0; const probe0 = gfx.probe;
 gfx.probe = () => {
-  probe0(); const on = cur && stamp && FX.reflections && camera.position.y < 9; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
-  const was = roof.shell.visible, cut = U.uCut.value.w; roof.shell.visible = true; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(0, frt, U.uPlanarM.value, 60); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut; roof.shell.visible = was;
+  probe0(); const on = cur && stamp && FX.reflections && camera.position.y - U.uFloorY.value < 9 && camera.position.y > U.uFloorY.value; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
+  const was = roof.shell.visible, cut = U.uCut.value.w; roof.shell.visible = !cur.y0; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(U.uFloorY.value, frt, U.uPlanarM.value, 60); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut; roof.shell.visible = was;
 };
 
 /* ---------- finishing: call once after the rooms are built ---------- */
 export function finish(statics) {
-  decor(); let tris = 0; for (const r in put) { const m = new T.Mesh(mergeGeometries(put[r]), decorM); m.castShadow = m.receiveShadow = true; m.userData.room = r; m.userData.prop = 1; parts.push(m); tris += m.geometry.index.count / 3; scene.add(m); }
+  decor(); let tris = 0; for (const r in put) { const m = new T.Mesh(mergeGeometries(put[r]), decorM); m.castShadow = m.receiveShadow = true; m.userData.room = r; m.userData.prop = 1; if (r.startsWith('m:')) roomProps[r] = m; else parts.push(m); tris += m.geometry.index.count / 3; scene.add(m); }
   if (books.length) buildBooks(); buildRoof(); const b = batchStatic(statics); return { props: tris, books: books.length, ...b };
 }

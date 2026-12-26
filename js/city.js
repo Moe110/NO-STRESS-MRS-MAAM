@@ -12,12 +12,19 @@ export const R = () => { st |= 0; st = st + 0x6D2B79F5 | 0; let t = Math.imul(st
 const rr = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
 export const RXs = [-200, -120, -40, 40, 120, 200], RZs = [30, 90, 150, 210, 270, 330, 390];
 const HW = 6, SW = 2.4, CURB = .14, X0 = -206, X1 = 206, Z0 = 24, Z1 = 396;
+// the coast: a boardwalk beside the last road, a beach that slopes into the bay and a pier with a wide head
+export const SEA = { z0: 14, z1: 174, y: -.3, shore: 233 }, PIER = { x0: 213, x1: 272, z: 90, w: 3.2, hx: 243, hw: 14, y: 1.25 };
+export const onPier = (x, z, m = 0) => x > PIER.x0 && x < PIER.x1 - m && Math.abs(z - PIER.z) < (x > PIER.hx + m ? PIER.hw : PIER.w) - m, sandY = (x, z) => .1 - .4 * Math.max(0, (x - 214) / 19) ** 1.25 + .035 * Math.sin(x * .7 + z * .23) * Math.sin(z * .41) * Math.min(1, Math.max(0, (x - 214) / 3)) * Math.max(0, 1 - (x - 214) / 22);
+export const seaside = (x, z) => z > SEA.z0 && z < SEA.z1 && (onPier(x, z, .35) || x < SEA.shore && Math.abs(z - PIER.z) > PIER.w + .3 || x < 214.4);
+// raised places to walk on in town (the rooftop)
+export const decks = [], solids = [], deckAt = (x, z, y) => { for (const d of decks) if (y > d.y - 1 && x > d.x1 && x < d.x2 && z > d.z1 && z < d.z2) return d.y; return null; };
+export const TOWN = [1, 3]; // blocks along the first street that belong to the town centre and not to the random houses
 export const LIM = { x: 214, z: 404 };
-export const groundY = (x, z) => { if (z < Z0 || z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
+export const groundY = (x, z) => { if (x > X1 && z > SEA.z0 && z < SEA.z1) return x < 214 ? CURB : onPier(x, z) ? CURB + (PIER.y - CURB) * Math.min(1, (x - 214) / 9) : sandY(x, z); if (z < Z0 || z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
 
 /* ---- green mask used for grass blades and the minimap ---- */
-const MS = 2, MX = -230, MZ = 12, MW = 460 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
-const paint = (x0, z0, x1, z1, v = 0) => { for (let j = Math.max(0, Math.floor((z0 - MZ) * MS)); j < Math.min(MH, Math.ceil((z1 - MZ) * MS)); j++) for (let i = Math.max(0, Math.floor((x0 - MX) * MS)); i < Math.min(MW, Math.ceil((x1 - MX) * MS)); i++) mask[j * MW + i] = v; };
+const MS = 2, MX = -230, MZ = 12, MW = 510 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
+export const paint = (x0, z0, x1, z1, v = 0) => { for (let j = Math.max(0, Math.floor((z0 - MZ) * MS)); j < Math.min(MH, Math.ceil((z1 - MZ) * MS)); j++) for (let i = Math.max(0, Math.floor((x0 - MX) * MS)); i < Math.min(MW, Math.ceil((x1 - MX) * MS)); i++) mask[j * MW + i] = v; };
 const disc = (x, z, r) => { for (let a = -r; a <= r; a += .5) for (let b = -r; b <= r; b += .5) if (a * a + b * b < r * r) paint(x + a, z + b, x + a + .5, z + b + .5); };
 const green = (x, z) => { const i = Math.floor((x - MX) * MS), j = Math.floor((z - MZ) * MS); return i >= 0 && j >= 0 && i < MW && j < MH && mask[j * MW + i]; };
 
@@ -122,13 +129,13 @@ export function buildCity(colliders) {
   }
 
   /* ---- ground, roads ---- */
-  { const g = new Batch(); g.flat(M.wild, -520, 14.05, 520, 640, -.06); g.flat(M.grass, X0 - 14, 14.02, X1 + 14, Z0, -.03); g.flat(M.wild, -520, -330, 520, 14.05, -.06);
+  { const g = new Batch(); g.flat(M.wild, -520, 14.05, 213.9, 640, -.06); g.flat(M.wild, 213.9, 192, 520, 640, -.06); g.flat(M.wild, -520, -330, 213.9, 14.05, -.06); g.flat(M.wild, 213.9, -330, 520, -14, -.06); g.flat(M.grass, X0 - 14, 14.02, X1 + 7.9, Z0, -.03);
     for (const x of RXs) g.flat(M.road, x - HW, Z0, x + HW, Z1, 0); for (const z of RZs) { let a = X0; for (const x of RXs) { if (x - HW > a) g.flat(M.road, a, z - HW, x - HW, z + HW, 0); a = x + HW; } }
     for (const x of RXs) for (let j = 0; j < RZs.length - 1; j++) for (let z = RZs[j] + 11; z < RZs[j + 1] - 10; z += 5) g.flat(M.yel, x - .07, z, x + .07, z + 2.4, .008);
     for (const z of RZs) for (let i = 0; i < RXs.length - 1; i++) for (let x = RXs[i] + 11; x < RXs[i + 1] - 10; x += 5) g.flat(M.yel, x, z - .07, x + 2.4, z + .07, .008);
     for (const x of RXs) for (const z of RZs) for (const s of [-1, 1]) for (let k = -4.6; k <= 4.7; k += 1.15) { if (z + s * 8 > Z0 && z + s * 8 < Z1) g.flat(M.mark, x + k - .3, z + s * 8 - 1.2, x + k + .3, z + s * 8 + 1.2, .008); if (x + s * 8 > X0 && x + s * 8 < X1) g.flat(M.mark, x + s * 8 - 1.2, z + k - .3, x + s * 8 + 1.2, z + k + .3, .008); }
     g.flat(M.cobble, -1.3, 14.4, 1.3, 24, .0); g.flat(M.paver, 3.8, 14.4, 9.2, 24, .0); g.build(); paint(-1.4, 12, 1.4, 24); paint(3.6, 12, 9.4, 24); paint(-230, 12, 230, 14.6); }
-  for (const x of RXs) paint(x - HW, Z0, x + HW, Z1); for (const z of RZs) paint(X0, z - HW, X1, z + HW);
+  for (const x of RXs) paint(x - HW, Z0, x + HW, Z1); for (const z of RZs) paint(X0, z - HW, X1, z + HW); paint(X1 - .2, 12, 280, 196);
 
   /* ---- blocks ---- */
   let fount = null; const parks = [], stats = { houses: 0, parks: 0, woods: 0, flats: 0 };
@@ -139,16 +146,17 @@ export function buildCity(colliders) {
     for (const [p, q] of [[V(x0, 0, z1), V(x1, 0, z1)], [V(x1, 0, z0), V(x0, 0, z0)], [V(x1, 0, z1), V(x1, 0, z0)], [V(x0, 0, z0), V(x0, 0, z1)]]) { const l = p.distanceTo(q), u = V(0, CURB, 0); G.poly(M.paver, I, [p, q, q.clone().add(u), p.clone().add(u)], [[0, 0], [l, 0], [l, .14], [0, .14]]); }
     paint(x0, z0, x1, b0); paint(x0, b1, x1, z1); paint(x0, z0, a0, z1); paint(a1, z0, x1, z1);
     // street trees and lamps on the verge
-    for (let x = a0 + 5; x < a1 - 3; x += 13) for (const z of [b0 + .9, b1 - .9]) if (chance(.7)) tree(x + rr(-1, 1), z, .8); for (let x = x0 + 9; x < x1 - 4; x += 25) for (const [z, r] of [[z0 + .5, 0], [z1 - .5, 0]]) lampsAt.push([x, z, r]);
+    if (!(j === 0 && i === 1)) for (let x = a0 + 5; x < a1 - 3; x += 13) for (const z of [b0 + .9, b1 - .9]) if (chance(.7)) tree(x + rr(-1, 1), z, .8); for (let x = x0 + 9; x < x1 - 4; x += 25) for (const [z, r] of [[z0 + .5, 0], [z1 - .5, 0]]) lampsAt.push([x, z, r]);
     if (chance(.5)) P.hyd.push(mtx(x0 + 1.1, CURB, z0 + rr(8, 30))); if (chance(.5)) P.util.push(mtx(x1 - 2, CURB, z0 + rr(8, 30), Math.PI / 2));
-    const first = i === 2 && j === 0, r = first ? 0 : R(), clear = [];
+    const first = i === 2 && j === 0, town = j === 0 && TOWN.includes(i), r = first || town ? 0 : R(), clear = [];
     const free = (x, z, m = 1) => clear.every(c => Math.hypot(x - c[0], z - c[1]) > c[2] + m) && green(x, z) && green(x + m, z) && green(x - m, z) && green(x, z + m) && green(x, z - m);
     const sprinkle = (n, m, f) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = rr(a0 + 2, a1 - 2), z = rr(b0 + 2, b1 - 2); if (free(x, z, m)) { f(x, z); k++; } } };
-    if (r < .34) { stats.parks++; parks.push([cx, cz]);
+    if (town) { G.flat(i === 3 ? M.paver : M.road, a0, b0, a1, b1, CURB); paint(a0, b0, a1, b1); }
+    else if (r < .34) { stats.parks++; parks.push([cx, cz]);
       const px = first ? 0 : cx + rr(-12, 12), pz = first ? cz : cz + rr(-6, 6); // paths
       if (first) { G.flat(M.cobble, -1.6, b0, 1.6, b1, CURB); G.flat(M.cobble, a0, pz - 1.6, -1.6, pz + 1.6, CURB); G.flat(M.cobble, 1.6, pz - 1.6, a1, pz + 1.6, CURB); paint(-1.7, b0, 1.7, b1); paint(a0, pz - 1.7, a1, pz + 1.7);
         const ring = new T.Mesh(new T.LatheGeometry([[3.1, 0], [3.3, 0], [3.3, .62], [2.9, .62], [2.9, .1]].map(p => new T.Vector2(...p)), 40), M.paver); ring.position.set(0, CURB, pz); ring.castShadow = ring.receiveShadow = true; scene.add(ring); const uv = ring.geometry.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 9, uv.getY(k));
-        const col = new T.Mesh(new T.LatheGeometry([[.001, 0], [.5, 0], [.28, 1.1], [.9, 1.5], [.85, 1.6], [.001, 1.45]].map(p => new T.Vector2(...p)), 28), std(0xc9c4b8)); col.position.set(0, CURB, pz); col.castShadow = true; scene.add(col); disc(0, pz, 5.4); addWater({ x: 0, z: pz, y: CURB + .5, w: 5.9, d: 5.9, round: true, color: 0x0d5f70, jets: [[1.2, pz], [-1.2, pz], [0, pz + 1.2], [0, pz - 1.2]] }); colliders.push({ x1: -3.4, x2: 3.4, z1: pz - 3.4, z2: pz + 3.4 }); clear.push([0, pz, 6], [18, 52, 11.5]); G.flat(M.paver, 9, 46.2, 27, pz - 1.6, CURB); paint(8.8, 46, 27.2, pz - 1.6); fount = { x: 0, z: pz };
+        const col = new T.Mesh(new T.LatheGeometry([[.001, 0], [.5, 0], [.28, 1.1], [.9, 1.5], [.85, 1.6], [.001, 1.45]].map(p => new T.Vector2(...p)), 28), std(0xc9c4b8)); col.position.set(0, CURB, pz); col.castShadow = true; scene.add(col); disc(0, pz, 5.4); addWater({ x: 0, z: pz, y: CURB + .5, w: 5.9, d: 5.9, round: true, color: 0x0d5f70, jets: [[1.2, pz], [-1.2, pz], [0, pz + 1.2], [0, pz - 1.2]] }); colliders.push({ x1: -3.4, x2: 3.4, z1: pz - 3.4, z2: pz + 3.4 }); clear.push([0, pz, 6], [18, 52, 11.5]); for (let k = 0; k < 6; k++) clear.push([-28 + k * 5, 60, 7.5]); for (const k of [10, 17, 24, 30]) clear.push([k, 66, 7]); G.flat(M.paver, 9, 46.2, 27, pz - 1.6, CURB); paint(8.8, 46, 27.2, pz - 1.6); fount = { x: 0, z: pz };
         for (const s of [-1, 1]) { P.bench.push(mtx(s * 6.5, CURB, pz + 2.6, Math.PI)); P.bench.push(mtx(s * 6.5, CURB, pz - 2.6, 0)); } }
       else { const rx = rr(4, 7), hz = cz + (pz > cz ? -1 : 1) * rr(8, 11); G.flat(M.cobble, a0, hz - 1.1, a1, hz + 1.1, CURB); paint(a0, hz - 1.2, a1, hz + 1.2); if (chance(.75)) { const w = rx * 2; addWater({ x: px, z: pz, y: CURB + .02, w, d: w, round: true, color: 0x1c4a3a }); disc(px, pz, rx + .3); clear.push([px, pz, rx + 1]); colliders.push({ x1: px - rx * .8, x2: px + rx * .8, z1: pz - rx * .8, z2: pz + rx * .8 }); for (let k = 0; k < 26; k++) { const a = k / 26 * 6.283; rock(px + Math.cos(a) * (rx + rr(-.1, .4)), pz + Math.sin(a) * (rx + rr(-.1, .4)), rr(.35, .75)); } } for (let k = 0; k < 3; k++) P.bench.push(mtx(cx - 20 + k * 20, CURB, hz + 1.9, Math.PI)); }
       sprinkle(first ? 20 : 26, 1.2, (x, z) => { tree(x, z, 1.05); clear.push([x, z, 1.8]); }); sprinkle(12, .8, (x, z) => scatter('shrub', x, CURB - .05, z, rr(.8, 1.3))); sprinkle(7, 1, (x, z) => rock(x, z, rr(.5, 1.2))); for (let k = 0; k < 5; k++) sprinkle(1, 1.5, (x, z) => flowers(x, z, 3, 3, 16)); }
@@ -158,8 +166,8 @@ export function buildCity(colliders) {
     G.build(); B.build({ shadow: true }); for (const k in KIT) instance(KIT[k], Q[k]);
   }
   /* ---- forest belt and Arwa's front yard ---- */
-  for (let k = 0; k < 900; k++) { const s = R(); let x, z; if (s < .3) { x = -rr(218, 330); z = rr(-60, 420); } else if (s < .6) { x = rr(218, 330); z = rr(-60, 420); } else if (s < .85) { x = rr(-330, 330); z = rr(410, 500); } else { x = rr(-220, 220); z = -rr(22, 90); } const f = chance(.45); scatter(f ? 'fir' : 'oak', x, -.1, z, f ? rr(7, 13) : rr(2.6, 4.4), rr(0, 6.28), rr(.75, 1.1)); }
-  for (const [x, z] of [[-9.5, 19.5], [-22, 18.5], [22, 18.5], [30, 20], [-31, 20], [13, 17], [-40, 18], [41, 18.5]]) tree(x, z, .85); hedge(-46, 15.4, -8, 15.4); hedge(18, 15.4, 46, 15.4); for (const x of [-12, -19, 11.5, 25]) rock(x, 20.5, .5); flowers(-5, 17.4, 5, 1.6, 26); pit(-18.5, 20, 0);
+  for (let k = 0; k < 900; k++) { const s = R(); let x, z; if (s < .3) { x = -rr(218, 330); z = rr(-60, 420); } else if (s < .6) { x = rr(218, 330); z = rr(-60, 420); if (z > -24 && z < 200) { if (z < 88) z -= 88; else z += 118; } } else if (s < .85) { x = rr(-330, 330); z = rr(410, 500); } else { x = rr(-220, 220); z = -rr(22, 90); } const f = chance(.45); scatter(f ? 'fir' : 'oak', x, -.1, z, f ? rr(7, 13) : rr(2.6, 4.4), rr(0, 6.28), rr(.75, 1.1)); }
+  for (const [x, z] of [[30, 20], [-31, 20], [-40, 18], [41, 18.5]]) tree(x, z, .85); hedge(-46, 15.4, -28, 15.4); hedge(-20.5, 15.4, -14.5, 15.4); hedge(28, 15.4, 46, 15.4); rock(11.5, 20.5, .5); pit(-18.5, 20, 0);
   /* ---- props ---- */
   const lampP = parts(A.street_lamp_01.scene).map(p => (/glass/.test(p.mat.name) ? { ...p, mat: std(0xfff3d6, { transparent: true, opacity: .35 }) } : p)), lampGlow = std(0xfff1cc, { emissive: 0xffc56b, emissiveIntensity: 0 }); lampP.forEach(p => { if (/bulb/.test(p.mat.name)) p.mat = lampGlow; });
   for (let c = -200; c < 260; c += 80) { const s = lampsAt.filter(l => Math.floor((l[0] + 200) / 80) * 80 - 200 === c); instance(lampP, s.map(l => mtx(l[0], CURB, l[1], l[2], 1.25))); } lampsAt.push([-3, 23.2, 0], [11, 23.2, 0]); instance(lampP, lampsAt.slice(-2).map(l => mtx(l[0], 0, l[1], 0, 1.25))); lampsAt.forEach(l => { const v = vLight(0xffc27a, 5, 17); v.position.set(l[0], 4.2, l[1]); v.nightOnly = true; });

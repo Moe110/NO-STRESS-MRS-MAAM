@@ -12,7 +12,7 @@ void main(){ vec2 e = asp / ${N}.; vec4 c = texture2D( t, vUv );   // r = height
   c.g += ( av - c.r ) * 1.7; c.g *= .991; c.r += c.g; c.r *= .9985;
   for ( int i = 0; i < 6; i ++ ) { if ( i >= n ) break; vec2 q = ( vUv - d[i].xy ) / asp; c.r += d[i].w * exp( - dot( q, q ) / ( d[i].z * d[i].z ) ); }
   if ( round > .5 && length( vUv - .5 ) > .495 ) c = vec4( 0. );
-  gl_FragColor = vec4( clamp( c.rg, - 1., 1. ), 0., 1. ); }`);
+  gl_FragColor = vec4( clamp( c.rg, - 1., 1. ), 0., 1. ); }`, { precision: 'highp' });
 const reflRT = new T.WebGLRenderTarget(640, 400, { type: T.HalfFloatType, samples: 2 }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
 let active = null; const queue = [];
 
@@ -48,13 +48,17 @@ gfx.preRender = dt => {
   while (acc > 1 / 60) { acc -= 1 / 60; const d = inj ? queue.splice(0, 6) : []; inj = false; u.n.value = d.length; d.forEach((p, i) => drops[i].set((p[0] - active.x) / active.w + .5, .5 - (p[1] - active.z) / active.d, p[3] / active.w, p[2])); u.t.value = a.texture; pass(simM, b); [a, b] = [b, a]; }
   active.m.uniforms.sim.value = a.texture;
 };
+// render the scene mirrored in the plane y into `target`; `tm` receives the projective texture matrix
+export function mirror(y, target, tm, far = 400) {
+  rot.extractRotation(camera.matrixWorld); v.setFromMatrixPosition(camera.matrixWorld); tgt.set(0, 0, -1).applyMatrix4(rot).add(v); rcam.position.set(v.x, 2 * y - v.y, v.z); tgt.y = 2 * y - tgt.y;
+  rcam.up.set(0, 1, 0).applyMatrix4(rot); rcam.up.y *= -1; rcam.lookAt(tgt); rcam.near = camera.near; rcam.far = far; rcam.fov = camera.fov; rcam.aspect = camera.aspect; rcam.updateProjectionMatrix(); rcam.updateMatrixWorld();
+  tm.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(rcam.projectionMatrix).multiply(rcam.matrixWorldInverse);
+  pl.setFromNormalAndCoplanarPoint(v.set(0, 1, 0), tgt.set(0, y, 0)).applyMatrix4(rcam.matrixWorldInverse); cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant); const P = rcam.projectionMatrix, e = P.elements; // oblique near plane
+  q.set((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1 - .003; e[14] = cp.w;
+  rcam.projectionMatrixInverse.copy(P).invert(); for (const w of gfx.waters) w.mesh.visible = false; renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, rcam); for (const w of gfx.waters) w.mesh.visible = true;
+}
 gfx.postRender = () => { // mirror the scene for next frame
   if (!active || !FX.water || !FX.reflections) { if (active) active.m.uniforms.ro.value = 0; return; }
   const y = active.pos.y; pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph) || active.pos.distanceTo(camera.position) > 70) return;
-  rot.extractRotation(camera.matrixWorld); v.setFromMatrixPosition(camera.matrixWorld); tgt.set(0, 0, -1).applyMatrix4(rot).add(v); rcam.position.set(v.x, 2 * y - v.y, v.z); tgt.y = 2 * y - tgt.y;
-  rcam.up.set(0, 1, 0).applyMatrix4(rot); rcam.up.y *= -1; rcam.lookAt(tgt); rcam.near = camera.near; rcam.far = 400; rcam.updateMatrixWorld(); rcam.projectionMatrix.copy(camera.projectionMatrix);
-  texM.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(rcam.projectionMatrix).multiply(rcam.matrixWorldInverse);
-  pl.setFromNormalAndCoplanarPoint(v.set(0, 1, 0), active.pos).applyMatrix4(rcam.matrixWorldInverse); cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant); const P = rcam.projectionMatrix, e = P.elements; // oblique near plane
-  q.set((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1 - .003; e[14] = cp.w;
-  P.elements = e; rcam.projectionMatrixInverse.copy(P).invert(); gfx.waters.forEach(w => w.mesh.visible = false); renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, rcam); gfx.waters.forEach(w => w.mesh.visible = true); active.m.uniforms.ro.value = 1;
+  mirror(y, reflRT, texM); active.m.uniforms.ro.value = 1;
 };

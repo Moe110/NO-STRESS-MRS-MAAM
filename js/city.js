@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { register, scanMat } from './materials.js';
 import { scene, gfx, vLight, camera } from './gfx.js';
 import { addWater } from './water.js';
-import { A, parts, node, prop, scatter, instance, updateLOD, person, trafficCar, PEOPLE, defineKinds } from './assets.js';
+import { A, parts, node, prop, scatter, instance, person, trafficCar, PEOPLE, defineKinds } from './assets.js';
 
 const qs = new URLSearchParams(location.search);
 export const SEED = +(qs.get('seed') || Math.floor(Math.random() * 1e6)); let st = SEED + 1;
@@ -34,11 +34,13 @@ class Batch {
 const V = (x, y, z) => new T.Vector3(x, y, z), I = new T.Matrix4();
 const mtx = (x, y, z, ry = 0, s = 1) => new T.Matrix4().makeRotationY(ry).scale(V(s, s, s)).setPosition(x, y, z);
 
+export const outdoors = []; // everything that can be skipped when no window is in view
 export function buildCity(colliders) {
+  const had = new Set(scene.children);
   defineKinds(); const bld = [], homes = [], lampsAt = [];
   const std = (c, o = {}) => register(new T.MeshStandardMaterial({ color: c, roughness: .7, ...o }));
   const M = {
-    road: scanMat('asphalt_02', 3, .022, { macro: .35, color: 0xb8bcc4 }), walk: scanMat('pavement_02', 2.4, .03, { macro: .15 }), grass: scanMat('leafy_grass', 2.6, .05, { macro: .7, color: 0xb2dc86 }), wild: scanMat('aerial_grass_rock', 7, .06, { macro: .6, color: 0xa6cf86 }), cobble: scanMat('cobblestone_floor_04', 2, .06), paver: scanMat('concrete_pavers_03', 2.2, .03),
+    road: scanMat('asphalt_02', 3, .022, { macro: .35, color: 0xb8bcc4 }), walk: scanMat('pavement_02', 2.4, .03, { macro: .15 }), grass: scanMat('leafy_grass', 2.6, .05, { macro: .7, color: 0xb2dc86 }), wild: scanMat('aerial_grass_rock', 7, .06, { macro: .6, color: 0xa6cf86, hole: 1 }), cobble: scanMat('cobblestone_floor_04', 2, .06), paver: scanMat('concrete_pavers_03', 2.2, .03),
     trim: std(0xf1eee6, { roughness: .6 }), dark: std(0x2a2c30), mark: std(0xe9e7df, { roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), yel: std(0xe0b23a, { roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     unlit: std(0x14161b, { roughness: .9 }), lit: std(0x2a2620, { emissive: 0xffc987, emissiveIntensity: 0 }), wood: scanMat('wood_planks_grey', 1.8, .02, { color: 0xcbb79c }), plinth: scanMat('rock_wall_17', 2.2, .07),
   };
@@ -175,11 +177,12 @@ export function buildCity(colliders) {
   const npcs = []; for (let n = 0; n < 18; n++) { const near = n < 7, i = near ? 1 + n % 3 : Math.floor(R() * 5), j = near ? n % 2 : Math.floor(R() * 6), c = person(PEOPLE[n % PEOPLE.length]), x0 = RXs[i] + HW + 1.4, x1 = RXs[i + 1] - HW - 1.4, z0 = RZs[j] + HW + 1.4, z1 = RZs[j + 1] - HW - 1.4; c.offset(R()); npcs.push({ c, x0, x1, z0, z1, L: 2 * (x1 - x0 + z1 - z0), s: rr(0, 200), v: rr(1.15, 1.45) * (chance(.5) ? 1 : -1), h: 0 }); }
   const cap = traffic.map(c => c.g);
   function update(dt, t, fx, fz) {
-    M.lit.emissiveIntensity = gfx.night ? 2.2 : 0; lampGlow.emissiveIntensity = gfx.night ? 14 : 0; updateLOD(camera.position.x * .5 + fx * .5, camera.position.z * .5 + fz * .5); mow(fx, fz);
+    M.lit.emissiveIntensity = gfx.night ? 2.2 : 0; lampGlow.emissiveIntensity = gfx.night ? 14 : 0; 
     for (const c of traffic) { c.pos += c.dir * c.spd * dt; let wrap = false; const lo = c.horiz ? X0 : Z0, hi = c.horiz ? X1 : Z1; if (c.pos > hi) { c.pos = lo; wrap = true; } if (c.pos < lo) { c.pos = hi; wrap = true; } const off = 3 * c.dir; c.horiz ? c.g.position.set(c.pos, 0, c.road + off) : c.g.position.set(c.road - off, 0, c.pos); c.g.rotation.y = c.horiz ? c.dir * Math.PI / 2 : c.dir > 0 ? 0 : Math.PI; c.wh.forEach(w => w.sp.rotation.x += c.spd * dt / .37); }
     for (const n of npcs) { n.s = (n.s + n.v * dt + n.L) % n.L; let s = n.s, x, z, h; const w = n.x1 - n.x0, d = n.z1 - n.z0; if (s < w) { x = n.x0 + s; z = n.z0; h = Math.PI / 2; } else if ((s -= w) < d) { x = n.x1; z = n.z0 + s; h = 0; } else if ((s -= d) < w) { x = n.x1 - s; z = n.z1; h = -Math.PI / 2; } else { x = n.x0; z = n.z1 - (s - w); h = Math.PI; } if (n.v < 0) h += Math.PI; const far = Math.hypot(x - fx, z - fz); n.c.g.visible = far < 130; if (!n.c.g.visible) continue; n.h += Math.atan2(Math.sin(h - n.h), Math.cos(h - n.h)) * Math.min(1, dt * 6); n.c.g.position.set(x, CURB, z); n.c.g.rotation.y = n.h; if (far < 75) n.c.update(dt, 1, Math.abs(n.v) / 1.3); }
   }
   // minimap picture of the greenery and roofs
   const map = document.createElement('canvas'); map.width = MW / 2; map.height = MH / 2; { const c = map.getContext('2d'), im = c.createImageData(map.width, map.height); for (let j = 0; j < map.height; j++) for (let i = 0; i < map.width; i++) { const g = mask[j * 2 * MW + i * 2], k = (j * map.width + i) * 4; im.data.set(g ? [70, 122, 58, 255] : [168, 170, 174, 255], k); } c.putImageData(im, 0, 0); c.fillStyle = '#c9b29a'; for (const b of bld) c.fillRect(b.x1 - MX, b.z1 - MZ, b.x2 - b.x1, b.z2 - b.z1); }
-  return { bld, fount, traffic, npcs, update, map, mapX: MX, mapZ: MZ, stats, parks, homes };
+  scene.children.forEach(o => { if (!had.has(o) && !o.isLight) outdoors.push(o); });
+  return { mow, bld, fount, traffic, npcs, update, map, mapX: MX, mapZ: MZ, stats, parks, homes };
 }

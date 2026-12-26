@@ -4,7 +4,7 @@ import * as T from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { U, CASCADES } from './materials.js';
+import { U, CASCADES, QUAL } from './materials.js';
 
 const qs = new URLSearchParams(location.search);
 export const scene = new T.Scene();
@@ -14,7 +14,8 @@ renderer.toneMapping = T.NoToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
 
-export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1 };
+export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
+if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0 });
 export const gfx = { night: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
 
 /* ---------- sky + sun ---------- */
@@ -37,7 +38,7 @@ export async function loadSky() {
   sky.nightS.dir.y = Math.max(sky.nightS.dir.y, .5); sky.nightS.dir.normalize();
   gfx.setNight(false);
 }
-const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: 150, mode: 'practical', shadowMapSize: 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
+const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: 150, mode: 'practical', shadowMapSize: QUAL.low ? 1024 : 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
 csm.fade = true; gfx.csm = csm;
 csm.lights.forEach((l, i) => { l.shadow.normalBias = [.02, .05, .12][i]; l.shadow.radius = 1.6; });
 const hemi = new T.HemisphereLight(0xfff6ea, 0x6b5a7a, .25); scene.add(hemi);
@@ -55,21 +56,22 @@ gfx.setNight = n => {
 const POOL = Array.from({ length: 5 }, () => { const l = new T.PointLight(0xffffff, 0, 12, 1.4); scene.add(l); return l; });
 export function vLight(c, i, d) { const v = { isV: true, color: new T.Color(c), intensity: i, distance: d, position: new T.Vector3(), k: 5 }; gfx.vlights.push(v); return v; }
 function updateLights() {
-  const f = gfx.focus, a = gfx.vlights.filter(v => v.intensity > 0 && (!v.nightOnly || gfx.night));
-  a.forEach(v => { v.q = v.position.distanceToSquared(f) - v.distance * 6; }); a.sort((x, y) => x.q - y.q);
-  POOL.forEach((l, i) => { const v = a[i]; if (!v) { l.intensity = 0; return; } l.color.copy(v.color); l.position.copy(v.position); l.distance = v.distance; l.intensity = v.intensity * v.k * (gfx.night ? 1 : .35); });
+  // pick the closest few without allocating anything
+  const f = gfx.focus, dim = (gfx.night ? 1 : .35) * (gfx.indoor ? .22 : 1); // indoors the bake already holds these lamps
+  for (const v of gfx.vlights) { v.used = false; v.q = v.intensity > 0 && (!v.nightOnly || gfx.night) ? v.position.distanceToSquared(f) - v.distance * 6 : 1e9; }
+  for (const l of POOL) { let v = null; for (const c of gfx.vlights) if (!c.used && c.q < 1e9 && (!v || c.q < v.q)) v = c; if (!v) { l.intensity = 0; continue; } v.used = true; l.color.copy(v.color); l.position.copy(v.position); l.distance = v.distance; l.intensity = v.intensity * v.k * dim; }
 }
 
 /* ---------- fullscreen helpers ---------- */
 const fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsQuad = new T.Mesh(new T.BufferGeometry(), null), fsScene = new T.Scene();
 fsQuad.geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); fsQuad.frustumCulled = false; fsScene.add(fsQuad);
 const FV = 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4( position.xy, 0., 1. ); }';
-export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FV, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...x });
+export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FV, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, precision: QUAL.low && !/tDepth|sampler3D/.test(fragmentShader) ? 'mediump' : 'highp', ...x });
 export function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
 const rt = (type = T.HalfFloatType, o = {}) => new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
 
-const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: 4 }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
-const rtVol = rt(), rtA = rt(), rtB = rt(), rtObjVel = rt(T.HalfFloatType, { depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtVel = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtTile = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: QUAL.low ? 0 : 4 }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
+const rtAO = rt(), rtAO2 = rt(), rtVol = rt(), rtA = rt(), rtB = rt(), rtObjVel = rt(T.HalfFloatType, { depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtVel = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtTile = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .22, .55, 1.6);
 
 /* ---------- volumetrics: shadow-mapped god rays + raymarched smoke/fire ---------- */
@@ -121,8 +123,8 @@ void main(){
     float far = min( dist, 110. ), n = 26., ds = far / n, dens = .005 * rays;
     float ph = hg( mu, .72 ) * 1.5 + .04;
     for ( float i = 0.; i < n; i ++ ) {
-      vec3 p = cam + rd * ( i + dn ) * ds; float d = dens * exp( - max( p.y, 0. ) * .045 );
-      L += Tr * d * ds * ( sun( p ) * sunCol * sunI * ph + skyCol * .05 ); Tr *= exp( - d * ds );
+      vec3 p = cam + rd * ( i + dn ) * ds; bool ih = abs( p.x ) < 46.2 && p.z > - 7.2 && p.z < 14. && p.y < 3.; float d = ih ? .02 * rays : dens * exp( - max( p.y, 0. ) * .045 );
+      L += Tr * d * ds * ( ih ? sun( p ) * sunCol * sunI * ( hg( mu, .45 ) * .9 + .06 ) : sun( p ) * sunCol * sunI * ph + skyCol * .05 ); Tr *= exp( - d * ds );
     }
   }
   for ( int k = 0; k < ${NS}; k ++ ) { if ( k >= sN ) break;
@@ -150,9 +152,9 @@ void main(){
 
 /* ---------- composite with heat haze ---------- */
 const NH = 4;
-const compM = fsMat({ tDepth, iVP, cam: camP, time, tScene: { value: rtScene.texture }, tVol: { value: rtVol.texture }, nz: { value: noise3 }, hP: { value: V4(NH) }, hQ: { value: V4(NH) }, hN: { value: 0 }, VP: { value: new T.Matrix4() }, volOn: { value: 1 }, mirage: { value: 1 }, vpx: { value: new T.Vector2() } }, RECON + /* glsl */`
+const compM = fsMat({ tDepth, iVP, cam: camP, time, tScene: { value: rtScene.texture }, tVol: { value: rtVol.texture }, nz: { value: noise3 }, hP: { value: V4(NH) }, hQ: { value: V4(NH) }, hN: { value: 0 }, VP: { value: new T.Matrix4() }, volOn: { value: 1 }, tAO: { value: rtAO.texture }, aoOn: { value: 1 }, mirage: { value: 1 }, vpx: { value: new T.Vector2() } }, RECON + /* glsl */`
 precision highp sampler3D;
-uniform vec3 cam; uniform float time, volOn, mirage; uniform sampler2D tScene, tVol; uniform sampler3D nz; uniform vec4 hP[${NH}], hQ[${NH}]; uniform int hN; uniform vec2 vpx;
+uniform vec3 cam; uniform float time, volOn, aoOn, mirage; uniform sampler2D tScene, tVol, tAO; uniform sampler3D nz; uniform vec4 hP[${NH}], hQ[${NH}]; uniform int hN; uniform vec2 vpx;
 void main(){
   vec3 wp = wpos( vUv ), rd = wp - cam; float dist = length( rd ); rd /= dist; vec2 off = vec2( 0. );
   for ( int k = 0; k < ${NH}; k ++ ) { if ( k >= hN ) break; vec4 P = hP[k]; float H = hQ[k].x;
@@ -167,13 +169,26 @@ void main(){
   float m = mirage * smoothstep( 45., 110., dist ) * smoothstep( 1.4, .1, wp.y ) * step( dist, 400. );
   if ( m > 0. ) off.y += ( texture( nz, vec3( vUv.x * 9., vUv.y * 60. - time * .7, time * .2 ) ).r - .5 ) * .0055 * m;
   vec4 c = texture2D( tScene, vUv + off );
-  if ( volOn > .5 ) { // depth-aware upsample of the half resolution volumetrics
-    vec4 v = vec4( 0. ); float ws = 0.; float dc = dist;
-    for ( int x = - 1; x <= 1; x ++ ) for ( int y = - 1; y <= 1; y ++ ) { vec2 u = vUv + vec2( x, y ) * vpx; float dd = length( wpos( u ) - cam ); float w = 1. / ( .02 + abs( dd - dc ) / dc ); v += texture2D( tVol, u ) * w; ws += w; }
-    v /= ws; c.rgb = c.rgb * v.a + v.rgb;
+  if ( volOn > .5 || aoOn > .5 ) { // depth-aware upsample of the half resolution volumetrics
+    vec4 v = vec4( 0. ); float ws = 0., ao = 0.; float dc = dist;
+    for ( int x = - 1; x <= 1; x ++ ) for ( int y = - 1; y <= 1; y ++ ) { vec2 u = vUv + vec2( x, y ) * vpx; float dd = length( wpos( u ) - cam ); float w = 1. / ( .02 + abs( dd - dc ) / dc ); v += texture2D( tVol, u ) * w; ao += texture2D( tAO, u ).r * w; ws += w; }
+    v /= ws; ao /= ws; if ( aoOn > .5 ) c.rgb *= mix( ao, 1., smoothstep( 1.2, 5., dot( c.rgb, vec3( .3, .6, .1 ) ) ) ); if ( volOn > .5 ) c.rgb = c.rgb * v.a + v.rgb;
   }
   gl_FragColor = vec4( min( c.rgb, vec3( 60. ) ), 1. );
 }`);
+
+/* ---------- screen-space ambient occlusion: half resolution, ten spiral taps, depth-aware blur ---------- */
+const aoM = fsMat({ tDepth, iVP, cam: camP, px: { value: new T.Vector2() }, pr: { value: 1 } }, RECON + /* glsl */`uniform vec3 cam; uniform vec2 px; uniform float pr;
+void main(){ vec3 P = wpos( vUv ); float dist = length( P - cam ); if ( dist > 70. ) { gl_FragColor = vec4( 1. ); return; }
+  vec3 a = wpos( vUv + vec2( px.x, 0. ) ) - P, b = P - wpos( vUv - vec2( px.x, 0. ) ), c = wpos( vUv + vec2( 0., px.y ) ) - P, d = P - wpos( vUv - vec2( 0., px.y ) );
+  vec3 N = normalize( cross( dot( a, a ) < dot( b, b ) ? a : b, dot( c, c ) < dot( d, d ) ? c : d ) );
+  float R = .7, rs = min( R * pr / dist, .22 ), dn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ), o = 0.;
+  for ( int i = 0; i < 10; i ++ ) { float t = ( float( i ) + dn ) / 10., an = t * 15.08 + dn * 6.283; vec2 u = vUv + vec2( cos( an ) * px.x / px.y, sin( an ) ) * rs * ( .06 + .94 * t ); if ( u.x < 0. || u.x > 1. || u.y < 0. || u.y > 1. ) continue; vec3 v = wpos( u ) - P; float l = dot( v, v ), f = max( 0., 1. - l / ( R * R ) ); o += f * f * max( 0., dot( v, N ) - .012 - dist * .0012 ) / ( sqrt( l ) + .02 ); }
+  gl_FragColor = vec4( pow( clamp( 1. - o * .34, 0., 1. ), 1.35 ), 0., 0., 1. ); }`);
+const aoB = fsMat({ tDepth, iVP, cam: camP, t: { value: rtAO2.texture }, px: { value: new T.Vector2() } }, RECON + /* glsl */`uniform vec3 cam; uniform vec2 px; uniform sampler2D t;
+void main(){ float dc = length( wpos( vUv ) - cam ), s = 0., w = 0.; for ( int x = - 2; x <= 2; x ++ ) for ( int y = - 2; y <= 2; y ++ ) { vec2 u = vUv + vec2( x, y ) * px; float k = 1. / ( .015 + abs( length( wpos( u ) - cam ) - dc ) / dc ); s += texture2D( t, u ).r * k; w += k; } gl_FragColor = vec4( s / w, 0., 0., 1. ); }`);
+const copyM = fsMat({ t: { value: null } }, 'uniform sampler2D t; void main(){ gl_FragColor = texture2D( t, vUv ); }');
+gfx.shared = { scene: rtScene.texture, depth: tDepth, iVP, camP };
 
 /* ---------- velocity + per-object motion blur ---------- */
 const prevVP = { value: new T.Matrix4() }, curVP = { value: new T.Matrix4() }, velScene = new T.Scene();
@@ -266,35 +281,41 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const s = gfx.scale * Math.min(devicePixelRatio || 1, 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
+  const s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.1 : 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
   renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh'; W = renderer.domElement.width; H = renderer.domElement.height;
-  [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
+  [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
   resU.value.set(W, H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); csm.updateFrustums();
 }
-const fixed = qs.has('fixed'); let slow = 0, fast = 0;
+const fixed = qs.has('fixed'); let slow = 0, fast = 0, tier = 0; gfx.auto = true;
+// when lowering the resolution is not enough, give up the most expensive effects one step at a time
+const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }); first = true; }, () => { FX.smoke = FX.bloom = 0; }];
 function adapt(ms) {
   gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
-  if (gfx.frameMs > 25) { fast = 0; if (++slow > 80 && gfx.scale > .5) { gfx.scale = Math.max(.5, gfx.scale - .12); slow = 0; resize(); } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
+  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 14 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
 }
 
 /* ---------- frame ---------- */
-const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let fr = 0, first = true, lastFov = 0;
-function pickNear(list, n, max) { return list.filter(s => s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max).sort((a, b) => a.d - b.d).slice(0, n); }
+const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let fr = 0, first = true, lastFov = 0, eye = 1.15;
+const picked = []; const byD = (a, b) => a.d - b.d; function pickNear(list, n, max) { picked.length = 0; for (const s of list) if (s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max) picked.push(s); picked.sort(byD); if (picked.length > n) picked.length = n; return picked; }
 gfx.render = (dt, now) => {
   fr++; gfx.t += dt; time.value = gfx.t; adapt(dt * 1000); renderer.info.reset();
   if (camera.fov !== lastFov) { lastFov = camera.fov; camera.updateProjectionMatrix(); csm.updateFrustums(); }
   camera.updateMatrixWorld(); updateLights();
   // cascades: nearest every frame, the wide ones alternate
   csm.update(); csm.getExtendedBreaks(U.CSM_cascades.value); U.cameraNear.value = camera.near; U.shadowFar.value = Math.min(camera.far, csm.maxFar);
-  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (i === 0 || first || fr % 3 === i) l.shadow.needsUpdate = true; });
+  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if ((i === 0 && (!gfx.lazy || fr & 1)) || first || fr % (gfx.indoor ? 9 : 3) === i) l.shadow.needsUpdate = true; });
   renderer.shadowMap.needsUpdate = true;
   U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
-  gfx.preRender?.(dt);
+  U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : 4.6);
+  gfx.preRender?.(dt); gfx.pool?.step(dt);
 
   renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, camera);
 
   VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); iVP.value.copy(VP).invert(); camP.value.copy(camera.position); curVP.value.copy(VP); if (first) prevVP.value.copy(VP);
+  // the swimming pool is drawn on top of a copy of the finished frame so it can refract and absorb it
+  let base = rtScene; if (gfx.pool?.visible) { copyM.uniforms.t.value = rtScene.texture; pass(copyM, rtB); gfx.pool.draw(rtB); base = rtB; } compM.uniforms.tScene.value = base.texture;
+  if (FX.ao) { aoM.uniforms.pr.value = .5 / Math.tan(camera.fov * Math.PI / 360); pass(aoM, rtAO2); pass(aoB, rtAO); } compM.uniforms.aoOn.value = FX.ao ? 1 : 0;
   const vol = FX.godrays || FX.smoke;
   if (vol) {
     const u = volM.uniforms; csm.lights.forEach((l, i) => { if (l.shadow.map) u['sm' + i].value = l.shadow.map.texture; u.sM.value[i].copy(l.shadow.matrix); });
@@ -310,10 +331,18 @@ gfx.render = (dt, now) => {
   }
   moversAfter(); prevVP.value.copy(VP);
   if (FX.bloom) { bloom.render(renderer, null, src, dt, false); }
-  finM.uniforms.tCol.value = src.texture; finM.uniforms.exposure.value = gfx.night ? 1.5 : 1.15; pass(finM, null);
-  updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); first = false;
+  finM.uniforms.tCol.value = src.texture; eye += ((gfx.indoor && !gfx.night ? 1.5 : gfx.night ? 1.6 : 1.15) - eye) * (first ? 1 : 1 - Math.exp(-dt * 2.2)); finM.uniforms.exposure.value = eye; pass(finM, null);
+  gfx.probe?.(); updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); first = false;
 };
 gfx.resetHistory = () => { first = true; };
+gfx.programs = () => renderer.info.programs.map(p => p.name + '|' + p.cacheKey);
+// hand every shader to the driver at once so it can compile them on several threads
+gfx.compile = async progress => {
+  if (gfx.hero) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
+  const vis = []; scene.traverse(o => { if (!o.visible) { vis.push(o); o.visible = true; } }); csm.lights.forEach(l => { l.castShadow = true; }); renderer.setRenderTarget(rtScene);
+  const mats = renderer.compile(scene, camera); vis.forEach(o => { o.visible = false; }); renderer.setRenderTarget(null); const total = mats.size; let left = [...mats];
+  for (const t0 = performance.now(); left.length && performance.now() - t0 < 60000;) { await new Promise(r => setTimeout(r, 30)); left = left.filter(m => { const p = renderer.properties.get(m).currentProgram; return p && !p.isReady(); }); progress?.(1 - left.length / total); }
+};
 // draw everything once, unculled, so all shaders are compiled behind the loading screen
 gfx.warm = async () => {
   const back = [];

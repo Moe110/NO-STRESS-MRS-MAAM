@@ -11,11 +11,81 @@ export const U = {
   uPom: { value: 1 },
   uFlake: { value: 1 },
   uLeaf: { value: 1 },
+  // baked house lighting: L1 spherical-harmonic probe volume + floor lightmap + room reflection probe
+  uGI: { value: 0 }, gi0: { value: null }, uLM: { value: null },
+  uRoom: { value: null }, uRoomC: { value: new T3.Vector3() }, uRoomA: { value: new T3.Vector3(-10, 0, -7) }, uRoomB: { value: new T3.Vector3(10, 3, 14) }, uRoomOn: { value: 0 },
+  uPlanar: { value: null }, uPlanarM: { value: new T3.Matrix4() }, uPlanarOn: { value: 0 },
+  uCut: { value: new T3.Vector4(0, 0, 0, 0) }, // player position, w = how open the cut-away is
+  uWet: { value: null }, uCau: { value: null }, uCauOn: { value: 0 }, uSunW: { value: new T3.Vector3(0, 1, 0) }, uSunC: { value: new T3.Color() }, uTime: { value: 0 },
 };
+export const HOUSE = { x0: -46.2, x1: 46.2, z0: -7.2, z1: 14.2, h: 3 }, POOL = { x0: 16, x1: 40, z0: 6.4, z1: 12.1, y: -.12, deep: 1.7, cx: 28, cz: 9.25 };
+// extra per-program features can be switched off for weak phones
+// chosen in the settings sheet, or automatically for phones and tablets
+const wanted = (() => { try { return new URLSearchParams(location.search).get('q') || localStorage.getItem('quality') || 'auto'; } catch { return 'auto'; } })();
+export const QUAL = { low: wanted === 'low' || (wanted === 'auto' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) };
+const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
+const WORLD = /* glsl */`
+uniform float uGI, uRoomOn, uPlanarOn, uCauOn, uTime; uniform highp sampler3D gi0; uniform sampler2D uLM, uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM; uniform vec4 uCut;
+vec3 gWP; float gWet = 0.0, gUnder = 0.0;
+float wHash( vec2 p ){ return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float wNoise( vec2 p ){ vec2 i = floor( p ), u = fract( p ); u = u * u * ( 3.0 - 2.0 * u ); return mix( mix( wHash( i ), wHash( i + vec2( 1, 0 ) ), u.x ), mix( wHash( i + vec2( 0, 1 ) ), wHash( i + 1.0 ), u.x ), u.y ); }
+bool inHouse( vec3 p ){ return p.x > ${f1(HOUSE.x0)} && p.x < ${f1(HOUSE.x1)} && p.z > ${f1(HOUSE.z0)} && p.z < ${f1(HOUSE.z1)} && p.y < 3.2; }
+bool inPool( vec3 p ){ return p.x > ${f1(POOL.x0 - .02)} && p.x < ${f1(POOL.x1 + .02)} && p.z > ${f1(POOL.z0 - .02)} && p.z < ${f1(POOL.z1 + .02)}; }
+vec3 probeE( vec3 p, vec3 n ){ // irradiance from the baked L1 probes, pushed off the surface to avoid leaks
+  p += n * 0.35; vec3 u = vec3( ( p.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( p.y + 0.0 ) / 3.0, ( p.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} );
+  vec4 b = vec4( 0.886227, 1.023328 * n.y, 1.023328 * n.z, 1.023328 * n.x ), r, g, l;
+  float nz = float( textureSize( gi0, 0 ).z ) / 3.0; u.z = clamp( u.z * nz, 0.5, nz - 0.5 ) / ( nz * 3.0 ); // one volume holds the red, green and blue blocks
+  r = texture( gi0, u ); g = texture( gi0, u + vec3( 0.0, 0.0, 1.0 / 3.0 ) ); l = texture( gi0, u + vec3( 0.0, 0.0, 2.0 / 3.0 ) );
+  return max( vec3( dot( r, b ), dot( g, b ), dot( l, b ) ), vec3( 0.0 ) );
+}`;
+const START = ext => /* glsl */`#include <clipping_planes_fragment>
+  gWP = cameraPosition - ( vViewPosition * mat3( viewMatrix ) );
+  ${ext.hole ? 'if ( inPool( gWP ) ) discard;' : ''}
+  ${ext.wall ? /* glsl */`if ( uCut.w > 0.0 && gWP.y > 0.55 && gWP.y < 2.965 ) { // dither away walls between the camera and the player
+    vec2 a = cameraPosition.xz, d = uCut.xz - a; float t = clamp( dot( gWP.xz - a, d ) / dot( d, d ), 0.0, 1.0 ), r = length( gWP.xz - a - d * t );
+    float along = dot( normalize( d ), uCut.xz - gWP.xz ), k = uCut.w * smoothstep( 1.75, 1.15, r ) * smoothstep( 0.1, 0.5, along ) * smoothstep( 0.55, 1.0, gWP.y );
+    k = smoothstep( 0.12, 0.88, k ); if ( k * 1.02 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) + 0.01 ) discard; }` : ''}`;
+// micro surface imperfections: smudges, fine scratches and dust break up every indoor highlight; the pool deck gets wet
+const MICRO = /* glsl */`#include <roughnessmap_fragment>
+  if ( inHouse( gWP ) ) {
+    vec2 q = abs( vNormal.y ) > 2.0 ? gWP.xy : gWP.xz + gWP.y * vec2( 0.73, 0.41 );
+    float fade = smoothstep( 14.0, 4.0, vViewPosition.z ), sm = wNoise( q * 2.3 ) * 0.6 + wNoise( q * 9.0 + 4.0 ) * 0.4, sc = smoothstep( 0.93, 1.0, wNoise( vec2( q.x * 160.0 + q.y * 40.0, q.y * 7.0 ) ) );
+    roughnessFactor = clamp( roughnessFactor + ( ( sm - 0.45 ) * 0.22 + sc * 0.12 ) * fade * ( 1.0 - abs( roughnessFactor - 0.4 ) ), 0.03, 1.0 );
+    if ( gWP.x > 10.0 && gWP.z > 4.0 && gWP.y < 0.25 && uCauOn > 0.0 ) { gUnder = inPool( gWP ) ? step( gWP.y, ${f1(POOL.y)} ) : 0.0; gWet = max( gUnder, texture2D( uWet, vec2( ( gWP.x - 10.0 ) / 36.0, ( gWP.z - 4.0 ) / 10.0 ) ).r );
+      float pud = smoothstep( 0.25, 0.75, gWet + ( wNoise( q * 3.1 ) - 0.5 ) * 0.5 ) * step( 0.02, gWet ); gWet = pud; roughnessFactor = mix( roughnessFactor, 0.06, pud ); diffuseColor.rgb *= mix( 1.0, 0.62, pud ); }
+  }`;
+const GI = planar => /* glsl */`
+  if ( uGI > 0.0 && inHouse( gWP ) && gWP.y > -2.5 ) {
+    vec3 wn = normalize( normal * mat3( viewMatrix ) ), gn = normalize( vNormal * mat3( viewMatrix ) ); if ( ! gl_FrontFacing ) gn = - gn;
+    vec3 pp = vec3( gWP.x, max( gWP.y, 0.05 ), gWP.z ), E = probeE( pp, wn );
+    if ( abs( gWP.y ) < 0.07 && gn.y > 0.9 ) { vec3 L = texture2D( uLM, vec2( ( gWP.x - ${f1(HOUSE.x0)} ) / ${f1(HOUSE.x1 - HOUSE.x0)}, ( gWP.z - ${f1(HOUSE.z0)} ) / ${f1(HOUSE.z1 - HOUSE.z0)} ) ).rgb; E = L * L * 8.0; }
+    E *= uGI; irradiance = E; iblIrradiance = vec3( 0.0 );
+    #ifdef USE_ENVMAP
+    if ( uRoomOn > 0.5 ) { vec3 R = normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) );
+      // parallax-correct the room probe against the room box
+      vec3 a = ( uRoomB - gWP ) / R, b = ( uRoomA - gWP ) / R, m = max( a, b ); float t = min( min( m.x, m.y ), m.z ); bool in_ = all( greaterThan( gWP, uRoomA - 0.3 ) ) && all( lessThan( gWP, uRoomB + 0.3 ) );
+      vec3 q = in_ ? gWP + R * max( t, 0.0 ) - uRoomC : R; float lum = dot( E, vec3( 0.33 ) ); vec3 pr = textureLod( uRoom, vec3( - q.x, q.yz ), sqrt( material.roughness ) * 5.0 ).rgb;
+      radiance = min( in_ ? pr : E * 0.318, vec3( 12.0 ) );
+      ${planar ? /* glsl */`if ( uPlanarOn > 0.5 && gn.y > 0.9 && abs( gWP.y ) < 0.07 && material.roughness < 0.6 ) { vec4 c = uPlanarM * vec4( gWP, 1.0 ); vec2 uv = c.xy / c.w + ( wn.xz - gn.xz ) * 0.12; float rr = material.roughness;
+        vec3 pl = textureLod( uPlanar, uv, clamp( rr * 7.0, 0.0, 5.0 ) ).rgb; radiance = mix( min( pl, vec3( 12.0 ) ), radiance, smoothstep( 0.42, 0.6, rr ) ); }` : ''}
+    }
+    #ifdef USE_CLEARCOAT
+    clearcoatRadiance = min( clearcoatRadiance, radiance + 0.2 );
+    #endif
+    #endif
+  }
+  #include <lights_fragment_end>
+  if ( uCauOn > 0.0 && gWP.x > 10.0 && gWP.z > 4.0 && gWP.z < 14.0 && gWP.x < 46.0 ) {
+    if ( gUnder > 0.5 || ( gWP.y < ${f1(POOL.y)} && inPool( gWP ) ) ) { // sunlight focused by the moving surface
+      float dep = ${f1(POOL.y)} - gWP.y; vec2 s = gWP.xz + uSunW.xz / max( uSunW.y, 0.3 ) * dep * 0.62; vec2 u = ( s - vec2( ${f1(POOL.x0)}, ${f1(POOL.z0)} ) ) / vec2( ${f1(POOL.x1 - POOL.x0)}, ${f1(POOL.z1 - POOL.z0)} );
+      vec3 c = vec3( texture2D( uCau, u + 0.0012 ).r, texture2D( uCau, u ).r, texture2D( uCau, u - 0.0012 ).r );
+      reflectedLight.directDiffuse += c * uSunC * uCauOn * 0.30 * exp( - dep * 0.35 ) * diffuseColor.rgb * ( 0.45 + 0.55 * abs( ( normal * mat3( viewMatrix ) ).y ) );
+    } else if ( gWP.y > 0.1 ) { vec2 u = vec2( gWP.x * 0.036 + gWP.z * 0.06, gWP.y * 0.16 + gWP.z * 0.05 + gWP.x * 0.013 ); reflectedLight.directDiffuse += max( texture2D( uCau, u ).r - 0.95, 0.0 ) * uSunC * uCauOn * 0.022 * smoothstep( 8.0, 1.0, abs( gWP.z - ${f1(POOL.cz)} ) ) * diffuseColor.rgb; }
+  }`;
 
 const ARGS = 'const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight';
 
-const lightWrap = leaf => /* glsl */`
+const lightWrap = ( leaf, human ) => /* glsl */`
 #include <lights_physical_pars_fragment>
 uniform vec3 uSunV; uniform float uLeaf;
 float gSelfShadow = 1.0;
@@ -29,6 +99,7 @@ void RE_Direct_Ext( ${ARGS} ) {
   float through = pow( saturate( dot( geometryViewDir, - normalize( dl.direction + geometryNormal * 0.25 ) ) ), 5.0 );
   vec3 tint = material.diffuseColor * vec3( 1.25, 1.55, 0.45 );
   reflectedLight.directDiffuse += uLeaf * dl.color * tint * ( back * 0.65 + through * 1.4 ) * RECIPROCAL_PI;` : ''}
+  ${human ? HUMAN_LIGHT : ''}
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Ext
@@ -41,14 +112,73 @@ export function register(mat, ext = {}) {
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, U);
     let f = shader.fragmentShader;
+    // cards (fur, feathers, hair) are lit with the normal of the body underneath, whichever side is seen
+    if (ext.fur || ext.human?.kind === 'hair') f = f.replace('#include <normal_fragment_begin>', T3.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    if (ext.human) f = humanPatch(f, shader, ext.human);
+    f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', GI(ext.planar));
+    if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', MICRO);
     f = `#define USE_CSM 1\n#define CSM_CASCADES ${CASCADES}\n#define CSM_FADE\n` + f;
-    f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf));
+    f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf, ext.human));
     if (ext.pom) f = pomPatch(f, shader, ext.pom);
     if (ext.flake) f = flakePatch(f, shader, ext.flake);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' : '');
+  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
+}
+
+/* ---- people: subsurface skin, anisotropic hair, wet eyes ---- */
+const HUMAN_LIGHT = /* glsl */`
+  if ( gSkin > 0.01 ) { // light bleeds past the terminator, red travels furthest; ears and nostrils glow when backlit
+    float nl = dot( geometryNormal, dl.direction ), c = saturate( nl ); vec3 w = vec3( 0.42, 0.16, 0.09 ), wr = saturate( ( nl + w ) / ( 1.0 + w ) ); wr *= wr; float thin = gThin * pow( saturate( dot( geometryViewDir, - normalize( dl.direction + geometryNormal * 0.35 ) ) ), 3.0 );
+    reflectedLight.directDiffuse += gSkin * dl.color * material.diffuseColor * RECIPROCAL_PI * ( max( wr - c, vec3( 0.0 ) ) * 1.1 + thin * vec3( 1.6, 0.35, 0.15 ) );
+    vec3 h = normalize( dl.direction + geometryViewDir ); // second, sharper oil lobe on top of the soft one
+    reflectedLight.directSpecular += gSkin * dl.color * c * 0.028 * pow( saturate( dot( geometryNormal, h ) ), 90.0 ) * 8.0;
+  }
+  if ( gHair > 0.01 ) { // Kajiya-Kay / Marschner style twin highlights along the strand
+    vec3 dn = normalize( ( viewMatrix * vec4( 0.0, -1.0, 0.0, 0.0 ) ).xyz ), t = normalize( dn - geometryNormal * dot( dn, geometryNormal ) + 1e-4 ), h = normalize( dl.direction + geometryViewDir );
+    vec3 t1 = normalize( t + geometryNormal * ( gStrand * 0.9 - 0.12 ) ), t2 = normalize( t + geometryNormal * ( gStrand * 0.9 + 0.14 ) ); float a = dot( t1, h ), b = dot( t2, h ), s = smoothstep( - 0.35, 0.4, dot( geometryNormal, dl.direction ) );
+    reflectedLight.directSpecular += gHair * dl.color * s * ( 0.035 * pow( sqrt( max( 1.0 - a * a, 0.0 ) ), 180.0 ) * vec3( 1.0, 0.98, 0.95 ) + 0.02 * pow( sqrt( max( 1.0 - b * b, 0.0 ) ), 40.0 ) * vec3( 0.55, 0.5, 0.52 ) );
+  }`;
+const poreTex = (() => { let t; return () => { if (t) return t; // cellular pore + fine crease normal map
+  const N = 256, h = new Float32Array(N * N), d = new Uint8Array(N * N * 4); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1500; i++) { const cx = r() * N, cy = r() * N, w = 1.1 + r() * 1.7, a = .5 + r() * .5; for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) h[((cy + y + N | 0) % N) * N + (cx + x + N | 0) % N] -= a * Math.exp(-(x * x + y * y) / (w * w)); }
+  for (let i = 0; i < 260; i++) { let x = r() * N, y = r() * N; const a = r() * 6.283; for (let k = 0; k < 16; k++) { h[((y + N | 0) % N) * N + (x + N | 0) % N] -= .35; x += Math.cos(a); y += Math.sin(a); } }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const g = (a, b) => h[((b + N) % N) * N + (a + N) % N], i = (y * N + x) * 4; d[i] = 128 + Math.max(-120, Math.min(120, (g(x - 1, y) - g(x + 1, y)) * 60)); d[i + 1] = 128 + Math.max(-120, Math.min(120, (g(x, y - 1) - g(x, y + 1)) * 60)); d[i + 2] = 255; d[i + 3] = 255; }
+  t = new T3.DataTexture(d, N, N); t.wrapS = t.wrapT = T3.RepeatWrapping; t.generateMipmaps = true; t.minFilter = T3.LinearMipmapLinearFilter; t.magFilter = T3.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; }; })();
+function humanPatch(f, shader, o) { // kind: head | hair | body | npc
+  const head = o.kind === 'head'; Object.assign(shader.uniforms, o.u, { tPore: { value: poreTex() } });
+  if (o.sway) { shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uSwayA, uSwayB; uniform vec4 uTie; uniform float uTime;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+  { float s = _sway > 1.001 ? _sway - 1.002 : _sway; vec3 o = mix( uSwayA, uSwayB, s ) * s; o.xz += vec2( sin( uTime * 1.7 + position.z * 14.0 ), cos( uTime * 1.3 + position.x * 17.0 ) ) * 0.004 * s; mvPosition.xyz += ( viewMatrix * vec4( o, 0.0 ) ).xyz; mvPosition.xyz = mix( mvPosition.xyz, ( viewMatrix * vec4( uTie.xyz, 1.0 ) ).xyz, uTie.w * smoothstep( 0.03, 0.15, s ) * step( _sway, 1.001 ) ); gl_Position = projectionMatrix * mvPosition; }`); }
+  f = f.replace('#include <common>', /* glsl */`#include <common>
+  uniform sampler2D tPore; uniform float uWetMe; float gSkin = 0.0, gHair = 0.0, gEye = 0.0, gThin = 0.0, gStrand = 0.0;
+  ${head ? 'uniform sampler2D tWr; uniform vec3 uWr;' : ''} ${o.kind === 'body' ? 'uniform vec3 uTop, uBot; uniform vec2 uTint;' : ''}`);
+  if (head) f = f.replace('#include <map_fragment>', /* glsl */`
+  vec2 eUv = vMapUv; float iris = 9.0;
+  if ( vMapUv.x > 0.198 && vMapUv.x < 0.326 && vMapUv.y > 0.855 ) { // the iris sits behind the cornea: bend the view ray and walk to it
+    vec2 q = ( vMapUv - vec2( 0.2622, 0.932 ) ) / 0.0195; iris = length( q );
+    if ( iris < 1.25 ) { mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); vec3 v = normalize( normalize( vViewPosition ) * tb ), r = refract( - v, vec3( 0.0, 0.0, 1.0 ), 1.0 / 1.376 ); eUv += r.xy / max( - r.z, 0.4 ) * 0.42 * smoothstep( 1.25, 0.55, iris ) * 0.0195; }
+  }
+  { vec4 c = textureGrad( map, eUv, dFdx( vMapUv ), dFdy( vMapUv ) ); if ( iris < 9.0 ) { c.rgb *= mix( 1.0, 0.45, smoothstep( 0.82, 1.0, iris ) * smoothstep( 1.3, 1.02, iris ) ); if ( iris < 0.95 ) c.rgb *= 1.35; } diffuseColor *= c; }`);
+  if (o.kind === 'hair') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gHair = 1.0; gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 60.0, 3.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = min( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) * 0.45, 0.022 ) * vec3( 0.95, 0.96, 1.05 ) * mix( 1.0, 0.55, uWetMe );'); // strands shadow each other, a full mirror of the room turns black hair brown
+  if (head || o.kind === 'hair') f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+  { float hs = dot( reflectedLight.directSpecular, vec3( 0.333 ) ); hs = 0.05 * hs / ( hs + 0.16 ); vec3 is = vec3( dot( reflectedLight.indirectSpecular, vec3( 0.333 ) ) ) * vec3( 0.26, 0.27, 0.3 ); reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, is, gHair ); reflectedLight.directSpecular = mix( reflectedLight.directSpecular, hs * vec3( 0.94, 0.97, 1.06 ), gHair ); }
+  #ifdef USE_CLEARCOAT
+  clearcoatSpecularIndirect *= 1.0 - gHair; clearcoatSpecularDirect *= 1.0 - gHair;
+  #endif`);
+  if (o.kind === 'npc') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gSkin = smoothstep( 0.02, 0.08, diffuseColor.r - diffuseColor.b ) * smoothstep( 0.1, 0.25, diffuseColor.r );');
+  if (o.kind === 'head' || o.kind === 'body') f = f.replace('#include <roughnessmap_fragment>', /* glsl */`
+  vec4 pk = texture2D( roughnessMap, vRoughnessMapUv ); float roughnessFactor = roughness * pk.g; gSkin = pk.r;
+  ${head ? /* glsl */`gEye = smoothstep( 0.85, 0.95, pk.b ); gHair = smoothstep( 0.55, 0.68, pk.b ) * ( 1.0 - gEye ) * step( pk.r, 0.6 ); gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 40.0, 4.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = mix( diffuseColor.rgb, min( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) * 0.45, 0.022 ) * vec3( 0.95, 0.96, 1.05 ), gHair ); gThin = gSkin * smoothstep( 0.16, 0.24, abs( vMapUv.x - 0.5 ) ) * 0.8;`
+    : /* glsl */`{ float tp = smoothstep( 0.75, 0.95, pk.b ), bt = smoothstep( 0.35, 0.48, pk.b ) * ( 1.0 - tp ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, uTop * clamp( l * 4.6, 0.0, 1.5 ), tp * uTint.x ); diffuseColor.rgb = mix( diffuseColor.rgb, uBot * clamp( l * 9.0, 0.0, 1.7 ), bt * uTint.y ); }`}
+  { float dry = 1.0 - gSkin; roughnessFactor = mix( roughnessFactor, mix( 0.22, 0.3, dry ), uWetMe * ( 1.0 - gEye ) * 0.85 ); diffuseColor.rgb *= mix( 1.0, mix( 0.94, 0.5, dry ), uWetMe * ( 1.0 - gEye ) ); }`);
+  if (o.kind !== 'hair') f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+  { vec2 pu = vMapUv * ${head ? '34.0' : '46.0'}; float px = length( fwidth( pu ) ); vec3 p = texture2D( tPore, pu ).xyz * 2.0 - 1.0; mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); // micro normals: pores and fine creases
+    float k = gSkin * smoothstep( 0.35, 0.02, px ) * 0.34; vec2 w = p.xy * k;
+    ${head ? /* glsl */`if ( dot( uWr, vec3( 1.0 ) ) > 0.01 ) { vec2 e = vec2( 1.0 / 512.0, 0.0 ); w += vec2( dot( texture2D( tWr, vMapUv + e ).rgb - texture2D( tWr, vMapUv - e ).rgb, uWr ), dot( texture2D( tWr, vMapUv + e.yx ).rgb - texture2D( tWr, vMapUv - e.yx ).rgb, uWr ) ) * 0.9; } // wrinkle maps driven by the facial rig` : ''}
+    normal = normalize( normal + tb * vec3( w, 0.0 ) ); }`);
+  if (head) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= gEye; material.clearcoatRoughness = 0.03;');
+  return f;
 }
 
 /* ---- parallax occlusion mapping ---- */
@@ -137,7 +267,9 @@ export const THREE = { ...T3, MeshStandardMaterial: Std, MeshPhysicalMaterial: P
 
 const loader = new T3.TextureLoader();
 const cache = {};
+export const scanned = {}; // compressed town textures, filled by the asset loader
 export function scanTex(name, srgb) {
+  if (scanned[name]) return scanned[name];
   if (cache[name]) return cache[name];
   const t = loader.load(`assets/tex/${name}.webp`);
   t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = 8;
@@ -151,7 +283,8 @@ export function scanMat(name, size, depth, o = {}) {
     roughness: 1, color: o.color ?? 0xffffff, side: o.side ?? T3.FrontSide, vertexColors: !!o.vertexColors,
   });
   m.userData.size = size;
-  return register(m, { pom: { map: scanTex(name + '_disp'), depth, perMetre: 1 / size, macro: o.macro } });
+  if (o.flat || QUAL.low) { m.normalScale.setScalar(o.normal ?? 1); return register(m, { hole: o.hole, wall: o.wall, planar: o.planar }); }
+  return register(m, { hole: o.hole, pom: { map: scanTex(name + '_disp'), depth, perMetre: 1 / size, macro: o.macro } });
 }
 export function paintMat(color) {
   return register(new T3.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.02 }), { flake: {} });

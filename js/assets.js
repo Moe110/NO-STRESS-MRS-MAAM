@@ -3,17 +3,23 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
-import { register, paintMat } from './materials.js';
+import { register, paintMat, scanned } from './materials.js';
 import { scene, renderer, addMover, gfx } from './gfx.js';
 
 const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-export const A = {};
-const FILES = ['car', 'car_low', 'island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle'];
+export const A = {}, TEX = {};
+const SURF = ['velour_velvet', 'rough_linen', 'poly_wool_herringbone', 'painted_plaster_wall', 'curly_teddy_natural', 'long_white_tiles', 'marble_01', 'large_floor_tiles_02', 'laminate_floor_02', 'herringbone_parquet', 'decor'];
+const TOWN = ['aerial_grass_rock', 'asphalt_02', 'brick_wall_10', 'clay_roof_tiles_02', 'cobblestone_floor_04', 'concrete_pavers_03', 'grey_roof_tiles_02', 'leafy_grass', 'pavement_02', 'red_brick_03', 'rock_wall_17', 'white_stucco', 'wood_planks_grey', 'yellow_plaster'];
+const FILES = ['car', 'car_low', 'island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor'];
 export const PEOPLE = ['Female_Adult_01', 'Female_Adult_05', 'Female_Adult_09', 'Female_Adult_13', 'Business_Female_02', 'Male_Adult_02', 'Male_Adult_06', 'Male_Adult_11', 'Business_Male_02'];
 export async function loadAssets(progress) {
-  let n = 0; const all = [...FILES, ...PEOPLE];
-  await Promise.all(all.map(async f => { A[f] = await L.loadAsync(`assets/models/${f}.glb`); progress(++n / all.length); }));
+  let n = 0; const all = [...FILES, ...PEOPLE], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
+  const town = Promise.all(TOWN.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; scanned[name + '_' + k] = t; progress(++n / total); })));
+  const tx = Promise.all(SURF.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${name === 'decor' && k === 'rough' ? 'arm' : k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; (TEX[name] ??= {})[k] = t; progress(++n / total); })));
+  await Promise.all(all.map(async f => { A[f] = await L.loadAsync(`assets/models/${f}.glb`); progress(++n / total); }));
+  await tx; await town; K.dispose();
 }
 // float geometry in the space of `m`
 export function bake(mesh, m) {
@@ -66,11 +72,11 @@ export function heroCar(color) {
 export const trafficCar = color => buildCar('car_low', color, false);
 
 /* ---------- people ---------- */
-const clips = {};
+const NPCU = { uWetMe: { value: 0 } }, clips = {};
 function clip(n) { if (clips[n]) return clips[n]; const c = A[n].animations[0].clone(); c.tracks = c.tracks.filter(t => !/^RootNode|Footsteps|MotionExtraction/.test(t.name)); return clips[n] = c; }
 export function person(name) {
   const g = new T.Group(), r = skClone(A[name].scene); g.add(r); const f = /Female/.test(name);
-  r.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (/glasses/.test(o.material.name)) { o.material.color.set(0x111111); o.material.map = null; } register(o.material); });
+  r.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (/glasses/.test(o.material.name)) { o.material.color.set(0x111111); o.material.map = null; } register(o.material, /head|body/.test(o.material.name) ? { human: { kind: 'npc', u: NPCU } } : {}); });
   const mx = new T.AnimationMixer(r), walk = mx.clipAction(clip(f ? 'f_walk_neutral' : 'm_walk_neutral')), idle = mx.clipAction(clip('f_idle')); walk.play(); idle.play(); idle.weight = 0;
   scene.add(g); const mv = addMover(g); let w = 1;
   return { g, mv, update(dt, moving = 1, rate = 1) { w += (moving - w) * Math.min(1, dt * 10); walk.weight = w; idle.weight = 1 - w; walk.timeScale = rate; mx.update(dt); }, offset(t) { walk.time = t; } };
@@ -87,6 +93,7 @@ function impostor(ps) { // photograph the detailed tree once and use it on two c
   return [{ geo: mergeGeometries([mk(0), mk(Math.PI / 2)]), mat: register(new T.MeshStandardMaterial({ map: rt.texture, alphaTest: .42, side: T.DoubleSide, roughness: 1, color: 0xffffff }), { leaf: true }) }];
 }
 export function defineKinds() {
+  if (kinds.oak) return;
   const lod = f => ['L0', 'L1'].map(n => parts(node(f, n), A[f].scene));
   const K = (n, levels, dist, cap, shadow = levels.map(() => true)) => { kinds[n] = { items: [], dist, sets: levels.map((ps, l) => ps.map(p => { const m = new T.InstancedMesh(p.geo, p.mat, cap[l]); m.count = 0; m.frustumCulled = false; m.castShadow = shadow[l]; m.receiveShadow = true; m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.setColorAt(0, new T.Color(1, 1, 1)); scene.add(m); return m; })), cap }; };
   for (const [n, f] of [['oak', 'island_tree_02'], ['fir', 'fir_sapling']]) { const l = lod(f); K(n, [...l, impostor(l[0])], [17, 62, 420], [40, 260, 2600]); }
@@ -95,10 +102,21 @@ export function defineKinds() {
 }
 const q = new T.Quaternion(), e = new T.Euler(), P = new T.Vector3(), S = new T.Vector3();
 export function scatter(kind, x, y, z, s, ry = Math.random() * 6.283, tint = 1, sy = 1) { P.set(x, y, z); S.set(s, s * sy, s); q.setFromEuler(e.set(0, ry, 0)); kinds[kind].items.push({ x, z, m: new T.Matrix4().compose(P, q, S), c: new T.Color(tint, tint, tint) }); dirty = true; }
-export function updateLOD(x, z) {
-  if (!dirty && Math.hypot(x - lastX, z - lastZ) < 2.5) return; lastX = x; lastZ = z; dirty = false;
-  for (const n in kinds) { const k = kinds[n], cnt = k.sets.map(() => 0); for (const i of k.items) { const d = Math.hypot(i.x - x, i.z - z); let l = k.dist.findIndex(v => d < v); if (l < 0) continue; while (l < cnt.length && cnt[l] >= k.cap[l]) l++; if (l >= cnt.length) continue; for (const m of k.sets[l]) { m.setMatrixAt(cnt[l], i.m); m.setColorAt(cnt[l], i.c); } cnt[l]++; }
-    k.sets.forEach((ms, l) => ms.forEach(m => { m.count = cnt[l]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.visible = cnt[l] > 0; })); }
-}
+/* ---------- culling: every instanced prop, plant and building part is tested against the view, distance and its level of detail ---------- */
+const groups = [], fr = new T.Frustum(), pm = new T.Matrix4(), sp = new T.Sphere(), dir = new T.Vector3(), d0 = new T.Vector3(); let lastT = -9;
 // plain instancing for man-made props, one InstancedMesh per material
-export function instance(ps, mats, o = {}) { if (!mats.length) return; for (const p of ps) { const m = new T.InstancedMesh(p.geo, p.mat, mats.length); mats.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = o.shadow !== false; m.receiveShadow = true; m.computeBoundingSphere(); (o.parent || scene).add(m); } }
+export function instance(ps, mats, o = {}) {
+  if (!mats.length) return; const box = new T.Box3(); ps.forEach(p => { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }); const c = box.getCenter(new T.Vector3()), r0 = box.getSize(new T.Vector3()).length() / 2;
+  const n = mats.length, pos = new Float32Array(n * 4), src = new Float32Array(n * 16), v = new T.Vector3(); mats.forEach((m, i) => { m.toArray(src, i * 16); v.copy(c).applyMatrix4(m); const r = r0 * m.getMaxScaleOnAxis(); pos.set([v.x, v.y, v.z, r], i * 4); });
+  const ms = ps.map(p => { const m = new T.InstancedMesh(p.geo, p.mat, n); m.frustumCulled = false; m.castShadow = o.shadow !== false; m.receiveShadow = true; m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.instanceMatrix.array.set(src); (o.parent || scene).add(m); return m; });
+  groups.push({ ms, n, pos, src, far: o.far || Math.max(70, r0 * 95), key: -1 });
+}
+// call every frame; does real work only after the camera moved or turned. `k` scales draw distances (indoors, weak devices)
+export function cull(cam, x, z, k = 1, now = 0) {
+  cam.getWorldDirection(dir); if (!dirty && now - lastT < 1 && Math.hypot(x - lastX, z - lastZ) < 1.6 && dir.dot(d0) > .9985 && now - lastT < .8) return; lastX = x; lastZ = z; lastT = now; dirty = false; d0.copy(dir);
+  pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
+  for (const g of groups) { let c = 0, key = 0; const P = g.pos, far = g.far * k, A = g.ms[0].instanceMatrix.array; for (let i = 0; i < g.n; i++) { const j = i * 4, dx = P[j] - x, dz = P[j + 2] - z, r = P[j + 3], d = Math.sqrt(dx * dx + dz * dz) - r; if (d > far) continue; sp.center.set(P[j], P[j + 1], P[j + 2]); sp.radius = r + (d < 45 ? 13 : 4); if (!fr.intersectsSphere(sp)) continue; key = (key * 31 + i + 1) | 0; const a = c * 16, b = i * 16; for (let q = 0; q < 16; q++) A[a + q] = g.src[b + q]; c++; }
+    if (key === g.key) continue; g.key = key; for (const m of g.ms) { if (m !== g.ms[0]) m.instanceMatrix.array.set(A.subarray(0, c * 16)); m.count = c; m.visible = c > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, c * 16); m.instanceMatrix.needsUpdate = true; } }
+  for (const n in kinds) { const K = kinds[n], cnt = K.cnt ??= K.sets.map(() => 0); cnt.fill(0); for (const i of K.items) { const d = Math.hypot(i.x - x, i.z - z); let l = -1; for (let q = 0; q < K.dist.length; q++) if (d < K.dist[q] * k) { l = q; break; } if (l < 0) continue; const h = i.h ??= i.m.elements[5] * 1.6 + 1; sp.center.set(i.x, h * .5, i.z); sp.radius = h + (d < 45 ? 12 : 4); if (!fr.intersectsSphere(sp)) continue; while (l < cnt.length && cnt[l] >= K.cap[l]) l++; if (l >= cnt.length) continue; const s = K.sets[l], c = cnt[l]++; for (let q = 0; q < s.length; q++) { s[q].setMatrixAt(c, i.m); s[q].setColorAt(c, i.c); } }
+    K.sets.forEach((ms, l) => { const c = cnt[l]; for (const m of ms) { m.count = c; m.visible = c > 0; if (!c) continue; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, c * 16); m.instanceMatrix.needsUpdate = true; m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, c * 3); m.instanceColor.needsUpdate = true; } }); }
+}

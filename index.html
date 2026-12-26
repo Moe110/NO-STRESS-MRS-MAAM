@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>No stress mrs ma'am</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏡</text></svg>">
+<style>
+:root{color-scheme:dark;--bg:#0b0a10;--panel:rgba(35,29,48,.9);--ink:#f3f0ea;--accent:#8b5cf6;--line:#5b4a7a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+#stage{position:fixed;inset:0}canvas{display:block;touch-action:none}
+.top{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:0;right:0;display:flex;justify-content:center;flex-wrap:wrap;gap:6px;z-index:5;padding:0 8px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--accent);border-radius:14px;padding:6px 12px;font-size:13px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{background:var(--accent)}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100% - 210px));min-width:200px;background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:12px 16px;text-align:center;font-size:14px;line-height:1.4;z-index:5}
+.acts{display:flex;gap:6px;justify-content:center;margin-top:8px}
+#act,#act2{display:none;background:var(--accent);font-weight:700}#act{animation:p 1.4s infinite}
+@keyframes p{50%{transform:scale(1.05)}}
+.pad{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:5px;z-index:6}
+.pad button{padding:0;font-size:18px;user-select:none;touch-action:none}
+.u{grid-column:2;grid-row:1}.l{grid-column:1;grid-row:2}.d{grid-column:2;grid-row:2}.r{grid-column:3;grid-row:2}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s;z-index:9}
+#hold{position:fixed;top:calc(52px + env(safe-area-inset-top,0px));left:12px;z-index:5;font-size:13px;background:var(--panel);border-radius:12px;padding:0 10px;line-height:28px}#hold:empty{display:none}
+#mini{position:fixed;right:10px;top:calc(48px + env(safe-area-inset-top,0px));width:100px;height:100px;border-radius:50%;border:2px solid var(--accent);z-index:4;opacity:.92}
+#drive{display:none;position:fixed;inset:0;pointer-events:none;z-index:7}
+body.drv #drive{display:block}body.drv .pad{display:none}body.drv #msg{bottom:auto;top:calc(56px + env(safe-area-inset-top,0px));width:min(520px,calc(100% - 140px))}
+#wheel{pointer-events:auto;position:absolute;left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:130px;height:130px;border-radius:50%;border:14px solid #2a2d36;box-sizing:border-box;touch-action:none;background:radial-gradient(circle,#3b3f4c 0 20%,rgba(0,0,0,.25) 21%)}
+#wheel:before,#wheel:after{content:'';position:absolute;background:#2a2d36}
+#wheel:before{left:0;right:0;top:calc(50% - 5px);height:10px}#wheel:after{left:calc(50% - 5px);width:10px;top:50%;bottom:0}
+#wheel i{position:absolute;left:calc(50% - 6px);top:-14px;width:12px;height:14px;background:#ef4444;border-radius:3px}
+.pedals{position:absolute;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+#pGas{width:64px;height:120px;border-radius:12px;background:#166534;border-color:#22c55e}#pBrake{width:86px;height:70px;border-radius:12px;background:#7f1d1d;border-color:#ef4444}
+.pedals button,.dbtns button{touch-action:none;user-select:none}
+.dbtns{position:absolute;right:14px;bottom:calc(150px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;pointer-events:auto}
+#game{display:none;position:fixed;inset:0;background:rgba(5,4,10,.85);z-index:20;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 8px env(safe-area-inset-bottom,0px)}
+.gbox{background:#1c1730;border:2px solid var(--accent);border-radius:18px;padding:12px;width:min(380px,100%);max-height:100%;overflow:auto;text-align:center}
+.ghead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+#gc{width:100%;max-width:360px;border-radius:12px;touch-action:none;background:#0f0b1f}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.card{height:72px;font-size:30px;padding:0}.card.done{background:#166534;border-color:#22c55e}
+@media(max-width:620px){#msg{left:12px;transform:none;width:calc(100% - 220px);font-size:12px;padding:9px 11px}}
+
+#load{position:fixed;inset:0;z-index:50;background:#0b0a10;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;font-size:18px;transition:opacity .6s}#load i{display:block;width:240px;height:8px;border-radius:9px;background:#2a2340;overflow:hidden}#load b{display:block;height:100%;width:0;background:var(--accent)}
+#gfxp{display:none;position:fixed;left:12px;top:calc(88px + env(safe-area-inset-top,0px));z-index:8;background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:10px 14px;font-size:13px;line-height:1.75}#gfxp label{display:block;cursor:pointer}#gfxp small{opacity:.7}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<div id="load"><span id="ltxt">building the town…</span><i><b id="lbar"></b></i></div>
+<div id="stage"></div><div id="flash"></div>
+<div class="top"><button id="bLight">💡 lights</button><button id="bHome">🏠 my room</button><button id="bDance">💃 dance</button><button id="bPhoto">📸 photo</button><button id="bReal">🧍 realistic me</button><button id="bTown">🎲 new town</button><button id="bGfx">✨ graphics</button><button id="bDrop" style="display:none">✋ drop (Q)</button></div><div id="hold"></div><canvas id="mini" width="140" height="140"></canvas>
+<div id="drive"><div id="wheel"><i></i></div><div class="dbtns"><button id="bView">🎥 view</button><button id="bRadio">📻 radio</button></div><div class="pedals"><button id="pBrake">brake</button><button id="pGas">gas</button></div></div>
+<div id="game"><div class="gbox"><div class="ghead"><b id="gtitle"></b><span id="gscore"></span><button id="gclose">✕ close</button></div><canvas id="gc" width="360" height="480"></canvas><div id="gbody"></div></div></div>
+<div id="msg"><div id="txt">welcome home, Arwa. walk around, meet the pets and explore. your room is the door with your name on it</div>
+<div class="acts"><button id="act"></button><button id="act2"></button></div></div>
+<div class="pad"><button class="u" data-k="w">▲</button><button class="l" data-k="a">◀</button><button class="d" data-k="s">▼</button><button class="r" data-k="d">▶</button></div>
+<div id="gfxp"></div>
+<script>if(location.protocol==='file:')document.getElementById('ltxt').textContent='please start the game with start.bat (browsers block 3D files opened directly)';</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

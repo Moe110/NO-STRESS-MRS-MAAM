@@ -1,0 +1,60 @@
+// Water: a GPU wave-equation ripple simulation plus planar reflections.
+// The nearest pool/pond/fountain owns the simulation; others fall back to gentle procedural waves.
+import * as T from 'three';
+import { gfx, scene, camera, renderer, fsMat, pass, FX } from './gfx.js';
+
+const N = 256, mk = () => new T.WebGLRenderTarget(N, N, { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+let a = mk(), b = mk(); const drops = Array.from({ length: 6 }, () => new T.Vector4());
+const simM = fsMat({ t: { value: null }, d: { value: drops }, n: { value: 0 }, asp: { value: new T.Vector2(1, 1) }, round: { value: 0 } }, /* glsl */`
+uniform sampler2D t; uniform vec4 d[6]; uniform int n; uniform vec2 asp; uniform float round;
+void main(){ vec2 e = asp / ${N}.; vec4 c = texture2D( t, vUv );   // r = height, g = velocity
+  float av = ( texture2D( t, vUv + vec2( e.x, 0. ) ).r + texture2D( t, vUv - vec2( e.x, 0. ) ).r + texture2D( t, vUv + vec2( 0., e.y ) ).r + texture2D( t, vUv - vec2( 0., e.y ) ).r ) * .25;
+  c.g += ( av - c.r ) * 1.7; c.g *= .991; c.r += c.g; c.r *= .9985;
+  for ( int i = 0; i < 6; i ++ ) { if ( i >= n ) break; vec2 q = ( vUv - d[i].xy ) / asp; c.r += d[i].w * exp( - dot( q, q ) / ( d[i].z * d[i].z ) ); }
+  if ( round > .5 && length( vUv - .5 ) > .495 ) c = vec4( 0. );
+  gl_FragColor = vec4( clamp( c.rg, - 1., 1. ), 0., 1. ); }`);
+const reflRT = new T.WebGLRenderTarget(640, 400, { type: T.HalfFloatType, samples: 2 }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
+let active = null; const queue = [];
+
+export function addWater(o) { // {x,z,y,w,d,round,color,jets}
+  const g = o.round ? new T.CircleGeometry(.5, 48) : new T.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); g.scale(o.w, 1, o.d);
+  const m = new T.ShaderMaterial({
+    uniforms: { sim: { value: null }, refl: { value: reflRT.texture }, tm: { value: texM }, on: { value: 0 }, ro: { value: 0 }, time: gfx.uTime, col: { value: new T.Color(o.color ?? 0x0b5a6b) }, sky: { value: new T.Color() }, sunDir: { value: gfx.sunDir }, sunI: { value: 1 }, size: { value: new T.Vector2(o.w, o.d) }, light: { value: 1 } },
+    vertexShader: 'varying vec3 wp; varying vec2 vUv; void main(){ vUv = uv; wp = ( modelMatrix * vec4( position, 1. ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( wp, 1. ); }',
+    fragmentShader: /* glsl */`uniform sampler2D sim, refl; uniform mat4 tm; uniform float on, ro, time, sunI, light; uniform vec3 col, sky, sunDir; uniform vec2 size; varying vec3 wp; varying vec2 vUv;
+    float H( vec2 p ){ return sin( p.x * 1.7 + time * 1.1 ) * .5 + sin( p.y * 2.3 - time * 1.4 + p.x ) * .35 + sin( dot( p, vec2( 3.1, 2.2 ) ) + time * 2. ) * .2; }
+    void main(){ vec2 e = vec2( 1. / ${N}. ); vec2 g = vec2( H( wp.xz + vec2( .05, 0. ) ) - H( wp.xz ), H( wp.xz + vec2( 0., .05 ) ) - H( wp.xz ) ) * .16; float hgt = 0., cau = 0.;
+      if ( on > .5 ) { float l = texture2D( sim, vUv - vec2( e.x, 0. ) ).r, r = texture2D( sim, vUv + vec2( e.x, 0. ) ).r, d = texture2D( sim, vUv - vec2( 0., e.y ) ).r, u = texture2D( sim, vUv + vec2( 0., e.y ) ).r; hgt = texture2D( sim, vUv ).r;
+        g += vec2( ( r - l ) / ( 2. * size.x / ${N}. ), - ( u - d ) / ( 2. * size.y / ${N}. ) ) * .55; cau = ( l + r + u + d - 4. * hgt ); }
+      vec3 n = normalize( vec3( - g.x, 1., - g.y ) ), V = normalize( cameraPosition - wp ); float f = .02 + .98 * pow( 1. - max( dot( n, V ), 0. ), 5. );
+      vec3 R = sky; if ( ro > .5 ) { vec4 q = tm * vec4( wp, 1. ); vec2 u = clamp( q.xy / q.w + n.xz * .09, .002, .998 ); R = texture2D( refl, u ).rgb; }
+      vec3 body = col * light * ( .75 + .5 * n.y - .25 ) + col * light * clamp( - cau * 14., 0., 1.6 ); vec3 h = normalize( V + sunDir ); float s = pow( max( dot( n, h ), 0. ), 420. ) * sunI * 5.;
+      gl_FragColor = vec4( mix( body, R, clamp( f * 1.25 + .06, 0., 1. ) ) + s, 1. ); }`,
+  });
+  const mesh = new T.Mesh(g, m); mesh.position.set(o.x, o.y, o.z); mesh.receiveShadow = false; scene.add(mesh); const w = { ...o, mesh, m, r: Math.max(o.w, o.d) / 2, pos: mesh.position }; gfx.waters.push(w); return w;
+}
+export function splash(x, z, amp = .5, rad = .5) { queue.push([x, z, amp, rad]); }
+
+let acc = 0, lastJet = 0;
+const pl = new T.Plane(), q = new T.Vector4(), cp = new T.Vector4(), v = new T.Vector3(), tgt = new T.Vector3(), rot = new T.Matrix4(), fr = new T.Frustum(), pm = new T.Matrix4(), sph = new T.Sphere();
+gfx.preRender = dt => {
+  let best = null, bd = 60; for (const w of gfx.waters) { const d = w.pos.distanceTo(gfx.focus) - w.r; if (d < bd) { bd = d; best = w; } }
+  if (best !== active) { active = best; for (const r of [a, b]) { renderer.setRenderTarget(r); renderer.setClearColor(0, 0); renderer.clear(); } }
+  for (const w of gfx.waters) { const u = w.m.uniforms; u.on.value = +(w === active && !!FX.water); u.sky.value.set(gfx.night ? 0x0c1430 : 0x8fb4d8); u.sunI.value = gfx.night ? .2 : 1; u.light.value = gfx.night ? .12 : 1; if (w !== active) u.ro.value = 0; }
+  if (!active || !FX.water) { queue.length = 0; return; }
+  if (gfx.t - lastJet > .12) { lastJet = gfx.t; if (active.jets) for (const j of active.jets) queue.push([j[0] + (Math.random() - .5) * .5, j[1] + (Math.random() - .5) * .5, .1, .13]); if (Math.random() < .09) queue.push([active.x + (Math.random() - .5) * active.w * .8, active.z + (Math.random() - .5) * active.d * .8, .22, .14]); }
+  const u = simM.uniforms, S = Math.max(active.w, active.d); u.asp.value.set(1, active.w / active.d); u.round.value = active.round ? 1 : 0;
+  acc = Math.min(acc + dt, .05); let inj = true;
+  while (acc > 1 / 60) { acc -= 1 / 60; const d = inj ? queue.splice(0, 6) : []; inj = false; u.n.value = d.length; d.forEach((p, i) => drops[i].set((p[0] - active.x) / active.w + .5, .5 - (p[1] - active.z) / active.d, p[3] / active.w, p[2])); u.t.value = a.texture; pass(simM, b); [a, b] = [b, a]; }
+  active.m.uniforms.sim.value = a.texture;
+};
+gfx.postRender = () => { // mirror the scene for next frame
+  if (!active || !FX.water || !FX.reflections) { if (active) active.m.uniforms.ro.value = 0; return; }
+  const y = active.pos.y; pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph) || active.pos.distanceTo(camera.position) > 70) return;
+  rot.extractRotation(camera.matrixWorld); v.setFromMatrixPosition(camera.matrixWorld); tgt.set(0, 0, -1).applyMatrix4(rot).add(v); rcam.position.set(v.x, 2 * y - v.y, v.z); tgt.y = 2 * y - tgt.y;
+  rcam.up.set(0, 1, 0).applyMatrix4(rot); rcam.up.y *= -1; rcam.lookAt(tgt); rcam.near = camera.near; rcam.far = 400; rcam.updateMatrixWorld(); rcam.projectionMatrix.copy(camera.projectionMatrix);
+  texM.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(rcam.projectionMatrix).multiply(rcam.matrixWorldInverse);
+  pl.setFromNormalAndCoplanarPoint(v.set(0, 1, 0), active.pos).applyMatrix4(rcam.matrixWorldInverse); cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant); const P = rcam.projectionMatrix, e = P.elements; // oblique near plane
+  q.set((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1 - .003; e[14] = cp.w;
+  P.elements = e; rcam.projectionMatrixInverse.copy(P).invert(); gfx.waters.forEach(w => w.mesh.visible = false); renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, rcam); gfx.waters.forEach(w => w.mesh.visible = true); active.m.uniforms.ro.value = 1;
+};

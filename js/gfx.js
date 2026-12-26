@@ -1,0 +1,325 @@
+// Renderer, sky, cascaded shadows and the post pipeline:
+// scene -> volumetrics (god rays + smoke) -> heat haze composite -> velocity -> motion blur -> bloom -> tone map
+import * as T from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { CSM } from 'three/addons/csm/CSM.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { U, CASCADES } from './materials.js';
+
+const qs = new URLSearchParams(location.search);
+export const scene = new T.Scene();
+export const camera = new T.PerspectiveCamera(50, 1, 0.12, 900);
+export const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = T.NoToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+renderer.info.autoReset = false;
+
+export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1 };
+export const gfx = { night: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
+
+/* ---------- sky + sun ---------- */
+const sky = {};
+export async function loadSky() {
+  const pm = new T.PMREMGenerator(renderer), L = new RGBELoader().setDataType(T.FloatType);
+  const one = async (f, cap) => {
+    const t = await L.loadAsync('assets/' + f + '.hdr'); t.mapping = T.EquirectangularReflectionMapping;
+    const d = t.image.data, w = t.image.width, h = t.image.height; let best = -1, bi = 0;
+    for (let i = 0; i < w * h; i++) { const l = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]; if (l > best) { best = l; bi = i; } }
+    // the sun disc is handled by the shadowed directional light, so clamp it out of the image light
+    for (let i = 0; i < d.length; i++) if (i % 4 < 3 && d[i] > cap) d[i] = cap;
+    const u = (bi % w + .5) / w, v = 1 - (Math.floor(bi / w) + .5) / h, el = (v - .5) * Math.PI, az = (u - .5) * 2 * Math.PI;
+    t.needsUpdate = true;
+    return { bg: t, env: pm.fromEquirectangular(t).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
+  };
+  [sky.day, sky.nightS] = await Promise.all([one('kloofendal_48d_partly_cloudy_puresky', 24), one('qwantani_moonrise_puresky', 6)]);
+  // a slightly lower afternoon sun gives longer shadows and better light shafts
+  sky.day.dir.y = Math.min(sky.day.dir.y, .56); sky.day.dir.normalize();
+  sky.nightS.dir.y = Math.max(sky.nightS.dir.y, .5); sky.nightS.dir.normalize();
+  gfx.setNight(false);
+}
+const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: 150, mode: 'practical', shadowMapSize: 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
+csm.fade = true; gfx.csm = csm;
+csm.lights.forEach((l, i) => { l.shadow.normalBias = [.02, .05, .12][i]; l.shadow.radius = 1.6; });
+const hemi = new T.HemisphereLight(0xfff6ea, 0x6b5a7a, .25); scene.add(hemi);
+const sunCol = new T.Color(), skyCol = new T.Color(), sunDir = new T.Vector3(0, 1, 0);
+gfx.sunDir = sunDir;
+gfx.setNight = n => {
+  gfx.night = n; const s = n ? sky.nightS : sky.day; if (!s) return;
+  scene.background = s.bg; scene.environment = s.env; scene.backgroundIntensity = n ? .35 : .95; scene.environmentIntensity = n ? .35 : 1.15;
+  hemi.intensity = n ? .14 : .7; sunDir.copy(s.dir); csm.lightDirection.copy(sunDir).negate();
+  sunCol.set(n ? 0x9fb8ff : 0xffe2b8); csm.lights.forEach(l => { l.color.copy(sunCol); l.intensity = n ? .4 : 4.6; });
+  skyCol.set(n ? 0x0a1024 : 0x9dbde0); scene.fog = new T.Fog(n ? 0x0a0f1e : 0xb9cfe6, 160, 620);
+};
+
+/* ---------- pooled point lights: many virtual lights, five real ones ---------- */
+const POOL = Array.from({ length: 5 }, () => { const l = new T.PointLight(0xffffff, 0, 12, 1.4); scene.add(l); return l; });
+export function vLight(c, i, d) { const v = { isV: true, color: new T.Color(c), intensity: i, distance: d, position: new T.Vector3(), k: 5 }; gfx.vlights.push(v); return v; }
+function updateLights() {
+  const f = gfx.focus, a = gfx.vlights.filter(v => v.intensity > 0 && (!v.nightOnly || gfx.night));
+  a.forEach(v => { v.q = v.position.distanceToSquared(f) - v.distance * 6; }); a.sort((x, y) => x.q - y.q);
+  POOL.forEach((l, i) => { const v = a[i]; if (!v) { l.intensity = 0; return; } l.color.copy(v.color); l.position.copy(v.position); l.distance = v.distance; l.intensity = v.intensity * v.k * (gfx.night ? 1 : .35); });
+}
+
+/* ---------- fullscreen helpers ---------- */
+const fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsQuad = new T.Mesh(new T.BufferGeometry(), null), fsScene = new T.Scene();
+fsQuad.geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); fsQuad.frustumCulled = false; fsScene.add(fsQuad);
+const FV = 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4( position.xy, 0., 1. ); }';
+export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FV, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...x });
+export function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
+const rt = (type = T.HalfFloatType, o = {}) => new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
+
+const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: 4 }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
+const rtVol = rt(), rtA = rt(), rtB = rt(), rtObjVel = rt(T.HalfFloatType, { depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtVel = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtTile = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .22, .55, 1.6);
+
+/* ---------- volumetrics: shadow-mapped god rays + raymarched smoke/fire ---------- */
+const NS = 6;
+const noise3 = (() => { // tileable value noise, two octaves baked in
+  const N = 32, d = new Uint8Array(N ** 3), g = {}; let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (const c of [4, 8, 16]) g[c] = Float32Array.from({ length: c ** 3 }, rnd);
+  const sm = x => x * x * (3 - 2 * x), at = (c, x, y, z) => g[c][(x % c) + c * ((y % c) + c * (z % c))];
+  const nz = (c, x, y, z) => { x *= c; y *= c; z *= c; const i = x | 0, j = y | 0, k = z | 0, u = sm(x - i), v = sm(y - j), w = sm(z - k), l = (a, b, t) => a + (b - a) * t;
+    return l(l(l(at(c, i, j, k), at(c, i + 1, j, k), u), l(at(c, i, j + 1, k), at(c, i + 1, j + 1, k), u), v), l(l(at(c, i, j, k + 1), at(c, i + 1, j, k + 1), u), l(at(c, i, j + 1, k + 1), at(c, i + 1, j + 1, k + 1), u), v), w); };
+  for (let z = 0, i = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, i++) d[i] = 255 * (.55 * nz(4, x / N, y / N, z / N) + .3 * nz(8, x / N, y / N, z / N) + .15 * nz(16, x / N, y / N, z / N));
+  const t = new T.Data3DTexture(d, N, N, N); t.format = T.RedFormat; t.minFilter = t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = t.wrapR = T.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+})();
+const V4 = n => Array.from({ length: n }, () => new T.Vector4());
+const blank = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); blank.needsUpdate = true;
+const RECON = 'uniform sampler2D tDepth; uniform mat4 iVP; vec3 wpos( vec2 uv ){ vec4 p = iVP * vec4( uv * 2. - 1., texture2D( tDepth, uv ).x * 2. - 1., 1. ); return p.xyz / p.w; }\n';
+const iVP = { value: new T.Matrix4() }, tDepth = { value: rtScene.depthTexture }, camP = { value: new T.Vector3() }, time = { value: 0 };
+gfx.uTime = time;
+const volM = fsMat({
+  tDepth, iVP, cam: camP, time, sm0: { value: blank }, sm1: { value: blank }, sm2: { value: blank }, sM: { value: Array.from({ length: 3 }, () => new T.Matrix4()) },
+  sunDir: { value: sunDir }, sunCol: { value: sunCol }, skyCol: { value: skyCol }, rays: { value: 1 }, sunI: { value: 1 }, nz: { value: noise3 }, sP: { value: V4(NS) }, sQ: { value: V4(NS) }, sN: { value: 0 }, frame: { value: 0 },
+}, RECON + /* glsl */`
+#include <packing>
+precision highp sampler3D;
+uniform vec3 cam, sunDir, sunCol, skyCol; uniform float time, rays, sunI, frame; uniform sampler2D sm0, sm1, sm2; uniform mat4 sM[3];
+uniform sampler3D nz; uniform vec4 sP[${NS}], sQ[${NS}]; uniform int sN;
+bool inside( vec3 c ){ return all( greaterThan( c, vec3( .004 ) ) ) && all( lessThan( c, vec3( .996 ) ) ); }
+float sun( vec3 p ){
+  vec3 c = ( sM[0] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .0006, unpackRGBAToDepth( texture2D( sm0, c.xy ) ) );
+  c = ( sM[1] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .001, unpackRGBAToDepth( texture2D( sm1, c.xy ) ) );
+  c = ( sM[2] * vec4( p, 1. ) ).xyz; if ( inside( c ) ) return step( c.z - .0015, unpackRGBAToDepth( texture2D( sm2, c.xy ) ) );
+  return 1.;
+}
+float hg( float c, float g ){ return ( 1. - g * g ) / ( 12.566 * pow( 1. + g * g - 2. * g * c, 1.5 ) ); }
+float smokeD( vec3 p, vec4 P, vec4 Q ){
+  vec3 q = p - P.xyz; float h = q.y / Q.x; if ( h < 0. || h > 1. ) return 0.;
+  q.xz -= vec2( .55, .25 ) * h * h * Q.x * .7;
+  float r = P.w * ( 1. + h * 5. ), e = length( q.xz ) / r; if ( e > 1. ) return 0.;
+  vec3 s = q / ( P.w * 9. ) + vec3( 0., - time * .22 / max( P.w, .12 ) * .35, Q.w );
+  float n = texture( nz, s ).r * .65 + texture( nz, s * 2.7 + .3 ).r * .35;
+  return Q.y * smoothstep( .3 + h * .25, .72, n + ( 1. - e ) * .38 ) * ( 1. - h ) * smoothstep( 0., .03, h );
+}
+void main(){
+  vec3 wp = wpos( vUv ), rd = wp - cam; float dist = length( rd ); rd /= dist;
+  float dn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + frame * 5.588, vec2( .06711056, .00583715 ) ) ) );
+  vec3 L = vec3( 0. ); float Tr = 1.;
+  float mu = dot( rd, sunDir );
+  if ( rays > 0. ) {
+    float far = min( dist, 110. ), n = 26., ds = far / n, dens = .005 * rays;
+    float ph = hg( mu, .72 ) * 1.5 + .04;
+    for ( float i = 0.; i < n; i ++ ) {
+      vec3 p = cam + rd * ( i + dn ) * ds; float d = dens * exp( - max( p.y, 0. ) * .045 );
+      L += Tr * d * ds * ( sun( p ) * sunCol * sunI * ph + skyCol * .05 ); Tr *= exp( - d * ds );
+    }
+  }
+  for ( int k = 0; k < ${NS}; k ++ ) { if ( k >= sN ) break;
+    vec4 P = sP[k], Q = sQ[k]; vec3 c = P.xyz + vec3( .2, .5, .08 ) * Q.x; float R = Q.x * .72;
+    vec3 oc = cam - c; float b = dot( oc, rd ), h = b * b - dot( oc, oc ) + R * R; if ( h < 0. ) continue; h = sqrt( h );
+    float t0 = max( - b - h, 0. ), t1 = min( - b + h, dist ); if ( t1 <= t0 ) continue;
+    float n = 22., ds = ( t1 - t0 ) / n; vec3 sl = vec3( 0. ); float st = 1.;
+    for ( float i = 0.; i < n; i ++ ) { vec3 p = cam + rd * ( t0 + ( i + dn ) * ds ); float d = smokeD( p, P, Q );
+      if ( d > .002 ) {
+        float occ = exp( - 1.6 * ( smokeD( p + sunDir * P.w * .8, P, Q ) + smokeD( p + sunDir * P.w * 2., P, Q ) ) * P.w );
+        vec3 li = sunCol * sunI * occ * ( .1 + hg( mu, .4 ) ) * 1.3 + skyCol * .55; float a = 1. - exp( - d * ds );
+        vec3 alb = mix( vec3( .82 ), vec3( .5 ), Q.z );
+        sl += st * a * li * alb; st *= 1. - a;
+      }
+      if ( Q.z > .5 ) { // flames at the foot of a fire
+        vec3 q = p - P.xyz; float hh = q.y / 1.1; if ( hh > 0. && hh < 1. ) {
+          float f = texture( nz, vec3( q.xz * .9, q.y * .55 - time * 1.3 ) ).r, r = length( q.xz ) / ( P.w * 1.5 * ( 1.15 - hh ) );
+          float fl = smoothstep( .45, .75, f + ( 1. - r ) * .45 - hh * .3 ) * step( r, 1. );
+          sl += st * fl * ds * mix( vec3( 9., 2.2, .35 ), vec3( 14., 8., 2. ), clamp( fl - hh * .7, 0., 1. ) ) * 1.6; } }
+    }
+    L = L * 1. + Tr * sl; Tr *= st;
+  }
+  gl_FragColor = vec4( L, Tr );
+}`);
+
+/* ---------- composite with heat haze ---------- */
+const NH = 4;
+const compM = fsMat({ tDepth, iVP, cam: camP, time, tScene: { value: rtScene.texture }, tVol: { value: rtVol.texture }, nz: { value: noise3 }, hP: { value: V4(NH) }, hQ: { value: V4(NH) }, hN: { value: 0 }, VP: { value: new T.Matrix4() }, volOn: { value: 1 }, mirage: { value: 1 }, vpx: { value: new T.Vector2() } }, RECON + /* glsl */`
+precision highp sampler3D;
+uniform vec3 cam; uniform float time, volOn, mirage; uniform sampler2D tScene, tVol; uniform sampler3D nz; uniform vec4 hP[${NH}], hQ[${NH}]; uniform int hN; uniform vec2 vpx;
+void main(){
+  vec3 wp = wpos( vUv ), rd = wp - cam; float dist = length( rd ); rd /= dist; vec2 off = vec2( 0. );
+  for ( int k = 0; k < ${NH}; k ++ ) { if ( k >= hN ) break; vec4 P = hP[k]; float H = hQ[k].x;
+    // closest approach of the view ray to the vertical column of hot air
+    vec2 o = cam.xz - P.xz, d = rd.xz; float t = - dot( o, d ) / max( dot( d, d ), 1e-4 ); if ( t < 0. || t > dist + .5 ) continue;
+    vec3 p = cam + rd * t; float h = ( p.y - P.y ) / H, w = length( p.xz - P.xz ) / ( P.w * ( 1. + h ) ); if ( h < 0. || h > 1. || w > 1. ) continue;
+    float a = ( 1. - w ) * ( 1. - h ) * smoothstep( 0., .08, h ) * hQ[k].y;
+    vec3 s = vec3( p.x + p.z, p.y * .8 - time * 1.1, time * .12 ) * 1.1;
+    off += ( vec2( texture( nz, s ).r, texture( nz, s + .37 ).r ) - .5 ) * a * .05 / max( t * .35, 1. );
+  }
+  // shimmer over distant sun-baked asphalt
+  float m = mirage * smoothstep( 45., 110., dist ) * smoothstep( 1.4, .1, wp.y ) * step( dist, 400. );
+  if ( m > 0. ) off.y += ( texture( nz, vec3( vUv.x * 9., vUv.y * 60. - time * .7, time * .2 ) ).r - .5 ) * .0055 * m;
+  vec4 c = texture2D( tScene, vUv + off );
+  if ( volOn > .5 ) { // depth-aware upsample of the half resolution volumetrics
+    vec4 v = vec4( 0. ); float ws = 0.; float dc = dist;
+    for ( int x = - 1; x <= 1; x ++ ) for ( int y = - 1; y <= 1; y ++ ) { vec2 u = vUv + vec2( x, y ) * vpx; float dd = length( wpos( u ) - cam ); float w = 1. / ( .02 + abs( dd - dc ) / dc ); v += texture2D( tVol, u ) * w; ws += w; }
+    v /= ws; c.rgb = c.rgb * v.a + v.rgb;
+  }
+  gl_FragColor = vec4( min( c.rgb, vec3( 60. ) ), 1. );
+}`);
+
+/* ---------- velocity + per-object motion blur ---------- */
+const prevVP = { value: new T.Matrix4() }, curVP = { value: new T.Matrix4() }, velScene = new T.Scene();
+velScene.matrixWorldAutoUpdate = false;
+function velMat(sk) {
+  return new T.ShaderMaterial({
+    uniforms: { prevVP, curVP, tDepth, prevM: { value: new T.Matrix4() }, prevBones: { value: null }, res: resU }, defines: sk ? { SK: 1 } : {}, side: T.DoubleSide,
+    vertexShader: /* glsl */`#include <common>
+    #include <skinning_pars_vertex>
+    uniform mat4 prevVP, curVP, prevM; uniform highp sampler2D prevBones; varying vec4 a, b;
+    #ifdef SK
+    mat4 pb( float i ){ int s = textureSize( prevBones, 0 ).x, j = int( i ) * 4, x = j % s, y = j / s; return mat4( texelFetch( prevBones, ivec2( x, y ), 0 ), texelFetch( prevBones, ivec2( x + 1, y ), 0 ), texelFetch( prevBones, ivec2( x + 2, y ), 0 ), texelFetch( prevBones, ivec2( x + 3, y ), 0 ) ); }
+    #endif
+    void main(){ vec3 transformed = position; vec3 pp = position;
+      #ifdef SK
+      #include <skinbase_vertex>
+      #include <skinning_vertex>
+      vec4 v0 = bindMatrix * vec4( position, 1. ); vec4 s = pb( skinIndex.x ) * v0 * skinWeight.x + pb( skinIndex.y ) * v0 * skinWeight.y + pb( skinIndex.z ) * v0 * skinWeight.z + pb( skinIndex.w ) * v0 * skinWeight.w; pp = ( bindMatrixInverse * s ).xyz;
+      #endif
+      a = curVP * modelMatrix * vec4( transformed, 1. ); b = prevVP * prevM * vec4( pp, 1. ); gl_Position = a; }`,
+    fragmentShader: /* glsl */`uniform sampler2D tDepth; uniform vec2 res; varying vec4 a, b;
+    void main(){ if ( gl_FragCoord.z > texture2D( tDepth, gl_FragCoord.xy / res ).x + .0004 ) discard; gl_FragColor = vec4( ( a.xy / a.w - b.xy / b.w ) * .5, 1., 1. ); }`,
+  });
+}
+const resU = { value: new T.Vector2() };
+// register a moving object so it gets its own velocity (wheels and limbs included)
+export function addMover(root) {
+  const m = { root, parts: [], live: false };
+  root.traverse(o => {
+    if (!o.isMesh || o.material?.transparent) return; let p; const sk = o.isSkinnedMesh, mat = velMat(sk);
+    if (sk) { p = new T.SkinnedMesh(o.geometry, mat); p.bindMode = o.bindMode; p.skeleton = o.skeleton; p.bindMatrix.copy(o.bindMatrix); p.bindMatrixInverse.copy(o.bindMatrixInverse); } else p = new T.Mesh(o.geometry, mat);
+    p.matrixAutoUpdate = false; p.matrixWorldAutoUpdate = false; p.frustumCulled = false; velScene.add(p); m.parts.push({ o, p, mat, prev: new T.Matrix4(), sk });
+  });
+  gfx.movers.push(m); return m;
+}
+export function removeMover(m) { m.parts.forEach(q => { velScene.remove(q.p); q.mat.dispose(); }); gfx.movers.splice(gfx.movers.indexOf(m), 1); }
+const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+const mp = new T.Vector3();
+function moversBefore() {
+  for (const m of gfx.movers) {
+    mp.setFromMatrixPosition(m.root.matrixWorld); const on = mp.distanceTo(camera.position) < 70 && shown(m.root);
+    for (const q of m.parts) {
+      const sk = q.sk && q.o.skeleton; q.p.visible = on && m.live && q.o.visible; if (!on) continue;
+      if (sk) { q.p.bindMatrixInverse.copy(q.o.bindMatrixInverse); if (!sk.boneTexture) sk.computeBoneTexture(); if (!sk.prevT) { sk.prevT = new T.DataTexture(new Float32Array(sk.boneMatrices.length), sk.boneTexture.image.width, sk.boneTexture.image.height, T.RGBAFormat, T.FloatType); sk.prevT.image.data.set(sk.boneMatrices); sk.prevT.needsUpdate = true; } q.mat.uniforms.prevBones.value = sk.prevT; }
+      q.p.matrixWorld.copy(q.o.matrixWorld); q.mat.uniforms.prevM.value.copy(q.prev);
+    } m.on = on;
+  }
+}
+function moversAfter() {
+  for (const m of gfx.movers) { for (const q of m.parts) { q.prev.copy(q.o.matrixWorld); if (q.sk && m.on && q.o.skeleton.prevT) { q.o.skeleton.prevT.image.data.set(q.o.skeleton.boneMatrices); q.o.skeleton.prevT.needsUpdate = true; } } m.live = m.on; }
+}
+const velM = fsMat({ tDepth, iVP, prevVP, tObj: { value: rtObjVel.texture } }, RECON + /* glsl */`uniform mat4 prevVP; uniform sampler2D tObj;
+void main(){ vec4 o = texture2D( tObj, vUv ); if ( o.z > .5 ) { gl_FragColor = vec4( o.xy, 1., 1. ); return; } vec4 p = prevVP * vec4( wpos( vUv ), 1. ); gl_FragColor = vec4( vUv - ( p.xy / p.w * .5 + .5 ), 0., 1. ); }`);
+const TILE = 24;
+const tileM = fsMat({ tVel: { value: rtVel.texture }, res: resU }, /* glsl */`uniform sampler2D tVel; uniform vec2 res;
+void main(){ vec2 b = floor( gl_FragCoord.xy ) * ${TILE}., m = vec2( 0. ); for ( int x = 0; x < 8; x ++ ) for ( int y = 0; y < 8; y ++ ) { vec2 v = texture2D( tVel, ( b + vec2( x, y ) * ${TILE / 8}. + 1. ) / res ).xy; if ( dot( v, v ) > dot( m, m ) ) m = v; } gl_FragColor = vec4( m, 0., 1. ); }`);
+const blurM = fsMat({ tCol: { value: rtA.texture }, tVel: { value: rtVel.texture }, tTile: { value: rtTile.texture }, tDepth, res: resU, tres: { value: new T.Vector2() }, k: { value: 1 }, near: { value: .12 }, far: { value: 900 } }, /* glsl */`
+uniform sampler2D tCol, tVel, tTile, tDepth; uniform vec2 res, tres; uniform float k, near, far;
+float lin( vec2 u ){ float z = texture2D( tDepth, u ).x * 2. - 1.; return 2. * near * far / ( far + near - z * ( far - near ) ); }
+void main(){
+  vec2 m = vec2( 0. ), tc = vUv * res / ${TILE}.; for ( int x = - 1; x <= 1; x ++ ) for ( int y = - 1; y <= 1; y ++ ) { vec2 v = texture2D( tTile, ( floor( tc ) + .5 + vec2( x, y ) ) / tres ).xy; if ( dot( v, v ) > dot( m, m ) ) m = v; }
+  m *= k; float px = length( m * res ); vec3 c = texture2D( tCol, vUv ).rgb; if ( px < 1. ) { gl_FragColor = vec4( c, 1. ); return; }
+  if ( px > 46. ) { m *= 46. / px; px = 46.; }
+  float z = lin( vUv ), vc = length( texture2D( tVel, vUv ).xy * k * res ); float w = 1. / max( vc, 1. ); vec3 s = c * w; float dn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) - .5;
+  for ( int i = 0; i < 13; i ++ ) { float t = mix( - 1., 1., ( float( i ) + dn + 1. ) / 14. ) * .5; vec2 u = vUv + m * t; float d = abs( t ) * px; float zi = lin( u ), vi = length( texture2D( tVel, u ).xy * k * res ) * .5;
+    float fg = clamp( 1. - ( zi - z ) / ( .03 * z ), 0., 1. ), bg = clamp( 1. - ( z - zi ) / ( .03 * z ), 0., 1. );
+    float a = fg * clamp( 1. - d / max( vi, .5 ), 0., 1. ) + bg * clamp( 1. - d / max( vc * .5, .5 ), 0., 1. ) + ( 1. - smoothstep( .95 * vi, 1.05 * vi + .01, d ) ) * ( 1. - smoothstep( .95 * vc * .5, 1.05 * vc * .5 + .01, d ) ) * 2.;
+    s += texture2D( tCol, u ).rgb * a; w += a; }
+  gl_FragColor = vec4( s / w, 1. ); }`);
+
+const finM = fsMat({ tCol: { value: null }, exposure: { value: .78 }, asp: { value: 1 } }, /* glsl */`uniform sampler2D tCol; uniform float exposure, asp;
+vec3 aces( vec3 c ){ c = mat3( .59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777 ) * c; c = ( c * ( c + .0245786 ) - .000090537 ) / ( c * ( .983729 * c + .432951 ) + .238081 ); return clamp( mat3( 1.60475, - .10208, - .00327, - .53108, 1.10813, - .07276, - .07367, - .00605, 1.07602 ) * c, 0., 1. ); }
+void main(){ vec3 c = aces( texture2D( tCol, vUv ).rgb * exposure ); c = mix( c * 12.92, 1.055 * pow( c, vec3( 1. / 2.4 ) ) - .055, step( .0031308, c ) ); vec2 q = vUv - .5; c *= 1. - dot( q, q ) * .32;
+  c += ( fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - .5 ) / 255.; gl_FragColor = vec4( c, 1. ); }`);
+gfx.fin = finM;
+
+/* ---------- dynamic cube reflections for the hero car ---------- */
+const cubeRT = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType, generateMipmaps: false }); cubeRT.texture.mapping = T.CubeReflectionMapping;
+const cube = new T.CubeCamera(.3, 400, cubeRT); cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); scene.add(cube);
+let face = 0, primed = false;
+gfx.cubeTex = cubeRT.texture;
+function updateCube() {
+  const h = gfx.hero; if (!h) return; const on = FX.reflections && h.g.position.distanceTo(camera.position) < 60;
+  h.setEnv(FX.reflections && primed ? cubeRT.texture : null); if (!on) return;
+  cube.position.copy(h.g.position); cube.position.y += .95; cube.updateMatrixWorld(true); h.g.visible = false; gfx.waters.forEach(w => w.mesh.visible = false);
+  for (let n = primed ? 1 : 6; n--;) { renderer.setRenderTarget(cubeRT, face); renderer.clear(); renderer.render(scene, cube.children[face]); face = (face + 1) % 6; if (face === 0) { primed = true; cubeRT.texture.needsPMREMUpdate = true; } }
+  h.g.visible = true; gfx.waters.forEach(w => w.mesh.visible = true);
+}
+
+/* ---------- sizing + adaptive resolution ---------- */
+let W = 1, H = 1;
+export function resize() {
+  const s = gfx.scale * Math.min(devicePixelRatio || 1, 1.5); renderer.setPixelRatio(1); renderer.setSize(Math.max(2, innerWidth * s | 0), Math.max(2, innerHeight * s | 0), false);
+  renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh'; W = renderer.domElement.width; H = renderer.domElement.height;
+  [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
+  resU.value.set(W, H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); csm.updateFrustums();
+}
+const fixed = qs.has('fixed'); let slow = 0, fast = 0;
+function adapt(ms) {
+  gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
+  if (gfx.frameMs > 25) { fast = 0; if (++slow > 80 && gfx.scale > .5) { gfx.scale = Math.max(.5, gfx.scale - .12); slow = 0; resize(); } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
+}
+
+/* ---------- frame ---------- */
+const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let fr = 0, first = true, lastFov = 0;
+function pickNear(list, n, max) { return list.filter(s => s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max).sort((a, b) => a.d - b.d).slice(0, n); }
+gfx.render = (dt, now) => {
+  fr++; gfx.t += dt; time.value = gfx.t; adapt(dt * 1000); renderer.info.reset();
+  if (camera.fov !== lastFov) { lastFov = camera.fov; camera.updateProjectionMatrix(); csm.updateFrustums(); }
+  camera.updateMatrixWorld(); updateLights();
+  // cascades: nearest every frame, the wide ones alternate
+  csm.update(); csm.getExtendedBreaks(U.CSM_cascades.value); U.cameraNear.value = camera.near; U.shadowFar.value = Math.min(camera.far, csm.maxFar);
+  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (i === 0 || first || fr % 3 === i) l.shadow.needsUpdate = true; });
+  renderer.shadowMap.needsUpdate = true;
+  U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
+  gfx.preRender?.(dt);
+
+  renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, camera);
+
+  VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); iVP.value.copy(VP).invert(); camP.value.copy(camera.position); curVP.value.copy(VP); if (first) prevVP.value.copy(VP);
+  const vol = FX.godrays || FX.smoke;
+  if (vol) {
+    const u = volM.uniforms; csm.lights.forEach((l, i) => { if (l.shadow.map) u['sm' + i].value = l.shadow.map.texture; u.sM.value[i].copy(l.shadow.matrix); });
+    u.rays.value = FX.godrays ? 1 : 0; u.sunI.value = gfx.night ? .5 : 4.2; u.frame.value = 0;
+    const s = FX.smoke ? pickNear(gfx.smoke, NS, 130) : []; s.sort((a, b) => b.d - a.d); u.sN.value = s.length; s.forEach((q, i) => { u.sP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.sQ.value[i].set(q.h, q.dens, q.fire ? 1 : 0, q.phase || 0); });
+    pass(volM, rtVol);
+  }
+  { const u = compM.uniforms, h = FX.haze ? pickNear(gfx.heat, NH, 60) : []; u.hN.value = h.length; h.forEach((q, i) => { u.hP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.hQ.value[i].set(q.h, q.k, 0, 0); }); u.volOn.value = vol ? 1 : 0; u.mirage.value = FX.haze && !gfx.night ? 1 : 0; pass(compM, rtA); }
+  let src = rtA;
+  if (FX.blur) {
+    moversBefore(); renderer.setRenderTarget(rtObjVel); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(velScene, camera);
+    pass(velM, rtVel); pass(tileM, rtTile); blurM.uniforms.k.value = .55 * Math.min(2, (1 / 60) / Math.max(dt, .004)) ; pass(blurM, rtB); src = rtB;
+  }
+  moversAfter(); prevVP.value.copy(VP);
+  if (FX.bloom) { bloom.render(renderer, null, src, dt, false); }
+  finM.uniforms.tCol.value = src.texture; finM.uniforms.exposure.value = gfx.night ? 1.5 : 1.15; pass(finM, null);
+  updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); first = false;
+};
+gfx.resetHistory = () => { first = true; };
+// draw everything once, unculled, so all shaders are compiled behind the loading screen
+gfx.warm = async () => {
+  const back = [];
+  scene.traverse(o => { if (o.isMesh && o.frustumCulled) { back.push(o); o.frustumCulled = false; } });
+  const tick = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+  await tick(3); back.forEach(o => { o.frustumCulled = true; });
+  for (let i = 0, t = performance.now(), good = 0; i < 200 && good < 8; i++) { await tick(1); const n = performance.now(); good = n - t < 45 ? good + 1 : 0; t = n; }
+  gfx.frameMs = 16; slow = fast = 0;
+};

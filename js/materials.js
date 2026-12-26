@@ -1,3 +1,4 @@
+import { pause } from './net.js';
 // Material extensions: cascaded shadows on everything, plus parallax occlusion
 // mapping, metallic-flake clearcoat paint and translucent leaves.
 import * as T3 from 'three';
@@ -271,7 +272,7 @@ export const scanned = {}; // compressed town textures, filled by the asset load
 export function scanTex(name, srgb) {
   if (scanned[name]) return scanned[name];
   if (cache[name]) return cache[name];
-  const t = loader.load(`assets/tex/${name}.webp`);
+  const src = `assets/tex/${name}.webp`, t = loader.load(src, undefined, undefined, () => again(0)), again = i => { if (i < 6) setTimeout(() => loader.load(src + '?r=' + i, n => { t.image = n.image; t.needsUpdate = true; }, undefined, () => again(i + 1)), pause(i)); };
   t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = 8;
   if (srgb) t.colorSpace = T3.SRGBColorSpace;
   return cache[name] = t;

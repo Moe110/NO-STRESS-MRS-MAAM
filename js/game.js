@@ -2,7 +2,7 @@
 import { THREE, POOL, U as MU, QUAL } from './materials.js';
 import { scene, camera, renderer, gfx, resize, FX } from './gfx.js';
 import { defineKinds, cull } from './assets.js';
-import { heroCar } from './suv.js';
+import { heroCar } from './porsche.js';
 import { hero } from './avatar.js';
 import { surf, uvBox, place, finish, updateRoom, cullChunks, tiny } from './house.js';
 import { makeWorld, H as STEP } from './physics.js';
@@ -177,7 +177,7 @@ document.getElementById('bPhoto').onclick=()=>hooks.photo?.();
 let driving=false,wasDrv=false,seenCity=false;
 
 /* ---- car: body in assets.js, physics in vehicle.js ---- */
-const pc=heroCar(0x5a2a9c),phys=vehicle((x,z)=>Math.max(groundY(x,z),0),{car:(...a)=>world.car(...a)},(x,z)=>edge(x,z,groundY(x,z))),pcar={g:pc.g,wh:pc.wh,sw:pc.sw,phys,x:6.5,z:20,h:0,v:0,y:0,sig:0,sigT:0,lamps:null,flash:0,horn:0};phys.place(6.5,20,0);pcar.g.position.set(6.5,0,20);
+const pc=heroCar(save.car.col),phys=vehicle((x,z)=>Math.max(groundY(x,z),0),{car:(...a)=>world.car(...a)},(x,z)=>edge(x,z,groundY(x,z))),pcar={g:pc.g,wh:pc.wh,sw:pc.sw,phys,x:6.5,z:20,h:0,v:0,y:0,sig:0,sigT:0,lamps:null,flash:0,horn:0};phys.place(6.5,20,0);pcar.g.position.set(6.5,0,20);
 const spot=new THREE.SpotLight(0xfff3d0,0,60,.55,.6,1.2);spot.position.set(0,.9,2);const spt=new THREE.Object3D();spt.position.set(0,0,12);scene.add(spot,spt);spot.target=spt;/* not a child of the car: hiding the car must not change the light count, or every shader compiles twice */
 const carCol={x1:0,x2:0,z1:0,z2:0};
 /* ---- collision: see physics.js. Builders push padded boxes into `colliders` (ground), `solids` (rooftops) and `cols` (the mansion) ---- */
@@ -186,7 +186,7 @@ function edge(x,z,y=0){if(z<30){if(edge2(x,z,y))return true;if(inPool0(x,z)&&y>1
 const world=makeWorld(edge,(x,z,y)=>groundAt(x,z,y)),known=[0,0,0];
 function newBoxes(){for(;known[0]<colliders.length;known[0]++){const c=colliders[known[0]],y=c.y0??groundY((c.x1+c.x2)/2,Math.max(14.2,(c.z1+c.z2)/2));world.add(c,.25,.05,c.y0??y-4,c.y1??y+2.6)}for(;known[1]<solids.length;known[1]++)world.add(solids[known[1]],.25,.1,3,30);for(;known[2]<cols.length;known[2]++)world.add(cols[known[2]],cols[known[2]].trim??.2,.2)}
 function blocked(x,z,pad=0,y=0){if(known[0]<colliders.length||known[1]<solids.length||known[2]<cols.length)newBoxes();return edge(x,z,y)||world.point(x,z,pad,y)}
-function setCarCol(){world.remove(carCol);if(!driving){const c=Math.abs(Math.cos(pcar.h)),q=Math.abs(Math.sin(pcar.h)),w=1.35*c+2.5*q,d=2.5*c+1.35*q;carCol.x1=pcar.x-w;carCol.x2=pcar.x+w;carCol.z1=pcar.z-d;carCol.z2=pcar.z+d;const y=groundY(pcar.x,pcar.z);world.add(carCol,.3,.05,y-1,y+1.4)}}
+function setCarCol(){world.remove(carCol);if(!driving){const c=Math.abs(Math.cos(pcar.h)),q=Math.abs(Math.sin(pcar.h)),w=1.28*c+2.48*q,d=2.48*c+1.28*q;carCol.x1=pcar.x-w;carCol.x2=pcar.x+w;carCol.z1=pcar.z-d;carCol.z2=pcar.z+d;const y=groundY(pcar.x,pcar.z);world.add(carCol,.3,.05,y-1,y+1.4)}}
 function enterCar(){if(sitting)stand();driving=true;me.g.visible=false;for(const k in keys)keys[k]=0;setCarCol();ctx();sfx('car_door',{v:.6});chase=null;say(TOUCH?'engine on. steer with the wheel':'engine on. W and S drive, space is the handbrake, Z and X signal, L lights, C roof')}
 function exitCar(){driving=false;phys.vx=phys.vz=0;pcar.v=0;engine(false,phys);sfx('car_door',{v:.6,rate:.96});setCarCol();for(const[a,b]of[[2,0],[-2,0],[0,3.2],[0,-3.2]]){const x=pcar.x+Math.cos(pcar.h)*a+Math.sin(pcar.h)*b,z=pcar.z-Math.sin(pcar.h)*a+Math.cos(pcar.h)*b;P.x=x;P.z=z;if(world.fits(x,z,groundAt(x,z,pcar.y+.3)))break}P.y=groundAt(P.x,P.z,pcar.y+.5);P.vy=0;me.g.visible=true;say('you step out of the car')}
 const toggleRoof=()=>{const o=!save.car.open;save.car.open=o;pc.setRoof(o);keep();noise(1.6,.05,300,240,2);say(o?'the roof slides away. hello sunshine':'roof closed')};
@@ -217,7 +217,7 @@ function drive(dt,t){carItem.x=pcar.x;carItem.z=pcar.z;carItem.bias=driving?100:
   for(const c of traffic.cars){if(!c.live)continue;const dx=phys.x-c.x,dz=phys.z-c.z,d=Math.hypot(dx,dz);if(d>5||d<.01)continue;for(const e of[-1.3,1.3])for(const f of[-1.4,1.4]){const ex=phys.x+Math.sin(phys.h)*e-c.x-Math.sin(c.h)*f,ez=phys.z+Math.cos(phys.h)*e-c.z-Math.cos(c.h)*f,q=Math.hypot(ex,ez);if(q<1.85&&q>.01){const u=(1.85-q);phys.x+=ex/q*u;phys.z+=ez/q*u;const rel=(phys.vx-Math.sin(c.h)*c.v)*ex/q+(phys.vz-Math.cos(c.h)*c.v)*ez/q;if(rel<0){phys.bump(ex/q,ez/q,-rel*1.15);phys.hit=Math.max(phys.hit,-rel);c.v*=.4;c.off=1.6}}}}
   if(phys.hit>1.2){const k=Math.min(1,phys.hit/10);noise(.22,.18*k,900,160,.8);beep(70,.2,.14*k,'square')}phys.hit=0}
  /* the part of the frame that is shorter than a physics step is carried on in a straight line, so the car glides on any screen */const rem=driving?phys.rem:0;pcar.x=phys.x+phys.vx*rem;pcar.z=phys.z+phys.vz*rem;pcar.y=phys.y;pcar.h=phys.h;pcar.v=phys.v;pcar.g.position.set(pcar.x,0,pcar.z);pcar.g.rotation.y=phys.h;pc.body.position.y=phys.y;pc.body.rotation.set(-phys.pitch,0,phys.roll);MU.uCar.value.copy(pcar.g.matrixWorld).invert();
- pcar.wh.forEach((w,i)=>{w.sp.rotation.x=phys.spin[i]%6.2832;if(w.front)w.piv.rotation.y=phys.wheel[i];w.piv.position.y=w.y0+phys.y+phys.comp[i]-phys.rest+(phys.pitch*(i<2?1.5:-1.48)+phys.roll*w.side*.88)});pcar.sw.rotation.y=phys.steer*3.4;
+ pcar.wh.forEach((w,i)=>{w.sp.rotation.x=phys.spin[i]%6.2832;if(w.front)w.piv.rotation.y=phys.wheel[i];w.piv.position.y=w.y0+phys.y+phys.comp[i]-phys.rest+(phys.pitch*(i<2?1.22:-1.22)+phys.roll*w.side*.75)});pcar.sw.rotation.y=phys.steer*3.4;
  // indicators cancel themselves after the turn, or come on by themselves for a touch driver who turns hard
  if(TOUCH&&!pcar.sig&&Math.abs(st)>.45&&Math.abs(phys.v)<14&&driving){pcar.sig=Math.sign(st);pcar.auto=1}if(pcar.sig){if(Math.sign(st)===pcar.sig&&Math.abs(st)>.35)pcar.sigT=.9;else if(pcar.sigT>0&&(pcar.sigT-=dt)<=0||pcar.auto&&!pcar.sigT)pcar.sig=pcar.auto=pcar.sigT=0}
  const bl=(t*1.5)%1<.55,was=pcar.tick;pcar.tick=bl&&(pcar.sig||pcar.flash>0);if(driving&&pcar.sig&&pcar.tick!==was)beep(pcar.tick?1900:1500,.02,.02,'square');pcar.flash=Math.max(0,pcar.flash-dt);const fl=pcar.flash>0;pc.lights((driving&&lit)||fl,driving&&(phys.brake>0||drv.hand&&Math.abs(phys.v)>.4||Math.abs(phys.v)<.1),bl&&(pcar.sig>0||fl),bl&&(pcar.sig<0||fl));
@@ -225,7 +225,7 @@ function drive(dt,t){carItem.x=pcar.x;carItem.z=pcar.z;carItem.bias=driving?100:
   const k=Math.round(Math.abs(pcar.v)*3.6);if(kmh.last!==k){kmh.last=k;kmh.textContent=k}wasDrv=true}else if(wasDrv){wasDrv=false;hud()}}
 anim.push((t,dt)=>{
  const out=driving||P.z>15&&!isUp();
- if(P.z>15&&!isUp()&&!seenCity){seenCity=true;say('welcome to town! a new one is built every visit. tap the map to jump around town, your violet car is in the driveway')}
+ if(P.z>15&&!isUp()&&!seenCity){seenCity=true;say('welcome to town! a new one is built every visit. tap the map to jump around town, your Porsche is in the driveway')}
  const tx=driving?pcar.x:P.x,tz=driving?pcar.z:P.z;
  city.update();Object.assign(carObst[0],{x:pcar.x,z:pcar.z,v:pcar.v});Object.assign(carObst[1],driving?{x:1e5}:{x:P.x,z:P.z});traffic.update(dt,tx,tz,carObst);if(!hidTown)traffic.draw(tx,tz,QUAL.low?.7:1);drive(dt,t);heroFx(dt);
  updateMe(dt,t);
@@ -333,8 +333,8 @@ function chaseCam(dt,fx,fz){orbit=Math.max(0,orbit-dt);const sp=Math.hypot(phys.
  camera.position.copy(camP);if(phys.slip>.25&&sp>6)camera.position.y+=Math.sin(gfx.t*47)*.012*phys.slip;fovC+=(50+q*13-fovC)*(1-Math.exp(-dt*3));camera.fov=Math.round(fovC*4)/4;clearCam(pcar.x,pcar.y+1.2,pcar.z);camera.lookAt(lookS)}
 function updateMe(dt,t){if(driving)return;me.g.position.set(P.x,P.y,P.z);qGoal.setFromAxisAngle(UP,P.h);if(sitting)me.g.quaternion.copy(qGoal);else me.g.quaternion.slerp(qGoal,1-Math.exp(-dt*22));me.dance=dancing>0;me.hold=!!held;me.update(dt,jog>0?2.6:G.scoot?0:P.v,t)}
 /* exhaust smoke and hot air around the car, splashes near water */
-const exh=[-.3,.3].map(o=>{const s={pos:new THREE.Vector3(),r:.045,h:1.0,dens:1.2,phase:o,on:false};gfx.smoke.push(s);return{o,s}}),hot={pos:new THREE.Vector3(),r:.8,h:1.5,k:.55,on:false},hood={pos:new THREE.Vector3(),r:1,h:.9,k:.3,on:false};gfx.heat.push(hot,hood);
-function heroFx(){const fx=Math.sin(pcar.h),fz=Math.cos(pcar.h);if(!driving)chase=null;for(const e of exh){e.s.on=driving;e.s.dens=.35+1.5*Math.max(0,1-Math.abs(pcar.v)/9);e.s.pos.set(pcar.x-fx*2.6+fz*e.o,pcar.y+.5,pcar.z-fz*2.6-fx*e.o)}spot.position.set(pcar.x+fx*2,pcar.y+.9,pcar.z+fz*2);spt.position.set(pcar.x+fx*12,pcar.y,pcar.z+fz*12);hot.on=hood.on=driving;hot.pos.set(pcar.x-fx*2.35,pcar.y+.2,pcar.z-fz*2.35);hood.pos.set(pcar.x+fx*1.3,pcar.y+.7,pcar.z+fz*1.3)}
+const exh=[-.47,.47].map(o=>{const s={pos:new THREE.Vector3(),r:.04,h:1.0,dens:1.2,phase:o,on:false};gfx.smoke.push(s);return{o,s}}),hot={pos:new THREE.Vector3(),r:.8,h:1.5,k:.55,on:false},hood={pos:new THREE.Vector3(),r:1,h:.9,k:.3,on:false};gfx.heat.push(hot,hood);
+function heroFx(){const fx=Math.sin(pcar.h),fz=Math.cos(pcar.h);if(!driving)chase=null;for(const e of exh){e.s.on=driving;e.s.dens=.35+1.5*Math.max(0,1-Math.abs(pcar.v)/9);e.s.pos.set(pcar.x-fx*2.2+fz*e.o,pcar.y+.25,pcar.z-fz*2.2-fx*e.o)}spot.position.set(pcar.x+fx*2,pcar.y+.9,pcar.z+fz*2);spt.position.set(pcar.x+fx*12,pcar.y,pcar.z+fz*12);hot.on=hood.on=driving;hot.pos.set(pcar.x-fx*2.1,pcar.y+.15,pcar.z-fz*2.1);hood.pos.set(pcar.x-fx*1.75,pcar.y+.6,pcar.z-fz*1.75)}
 /* graphics panel */
 const GN={shadows:'cascaded shadow maps',reflections:'dynamic reflections',water:'ripple simulation',pom:'parallax occlusion mapping',flake:'metal flake paint',leaf:'leaf translucency',godrays:'god rays',smoke:'volumetric smoke',haze:'heat haze',blur:'motion blur (per object)',bloom:'glow'},gp=document.getElementById('gfxp');
 Object.assign(GN,{probes:'Room reflection probes',ao:'Ambient occlusion'});const nice={shadows:'Soft sun shadows',reflections:'Mirror reflections',water:'Water simulation',pom:'Deep surface relief',flake:'Metal flake paint',leaf:'Glowing leaves',godrays:'Light shafts',smoke:'Smoke',haze:'Heat haze',blur:'Motion blur',bloom:'Bloom',...{probes:GN.probes,ao:GN.ao}};

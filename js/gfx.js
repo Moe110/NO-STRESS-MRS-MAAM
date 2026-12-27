@@ -21,6 +21,8 @@ export const gfx = { night: false, dark: false, t: 0, smoke: [], heat: [], water
 /* ---------- sky + sun ---------- */
 const sky = {};
 export async function loadSky() {
+  // both skies must give reflection maps of one size: the size is part of every shader, and a change at dusk would rebuild them all and freeze the game
+  const even = t => { const { width: w, height: h, data: d } = t.image, k = Math.round(2048 / w); if (k < 2) return t; const W = w * k, H = h * k, o = new d.constructor(W * H * 4); for (let y = 0, i = 0; y < H; y++) { const v = Math.max(0, Math.min(h - 1, (y + .5) / k - .5)), y0 = v | 0, y1 = Math.min(h - 1, y0 + 1), fy = v - y0; for (let x = 0; x < W; x++) { const u = (x + .5) / k - .5 + w, x0 = Math.floor(u), fx = u - x0, a = x0 % w, b = (x0 + 1) % w; for (let c = 0; c < 4; c++) { const p = d[(y0 * w + a) * 4 + c], q = d[(y0 * w + b) * 4 + c], r = d[(y1 * w + a) * 4 + c], e = d[(y1 * w + b) * 4 + c]; o[i++] = (p + (q - p) * fx) * (1 - fy) + (r + (e - r) * fx) * fy; } } } const n = new T.DataTexture(o, W, H, t.format, t.type); n.mapping = t.mapping; n.colorSpace = t.colorSpace; n.flipY = t.flipY; n.minFilter = n.magFilter = T.LinearFilter; n.needsUpdate = true; return n; };
   const pm = new T.PMREMGenerator(renderer), L = new RGBELoader().setDataType(T.FloatType);
   const one = async (f, cap) => {
     const t = await L.loadAsync('assets/' + f + '.hdr'); t.mapping = T.EquirectangularReflectionMapping;
@@ -30,7 +32,7 @@ export async function loadSky() {
     for (let i = 0; i < d.length; i++) if (i % 4 < 3 && d[i] > cap) d[i] = cap;
     const u = (bi % w + .5) / w, v = 1 - (Math.floor(bi / w) + .5) / h, el = (v - .5) * Math.PI, az = (u - .5) * 2 * Math.PI;
     t.needsUpdate = true;
-    return { bg: t, env: pm.fromEquirectangular(t).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
+    return { bg: t, env: pm.fromEquirectangular(even(t)).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
   };
   [sky.day, sky.night] = await Promise.all([one('kloofendal_48d_partly_cloudy_puresky', 24), one('qwantani_moonrise_puresky', 6)]);
   // a slightly lower afternoon sun gives longer shadows and better light shafts

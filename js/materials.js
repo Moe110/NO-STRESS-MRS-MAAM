@@ -301,7 +301,7 @@ function flakePatch(f, shader, o) {
   vec3 fHash( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.xxy + p.yxx ) * p.zyx ); }
   float gFlake = 0.0;`);
   if (o.fade) { Object.assign(shader.uniforms, o.fade); f = f.replace('uniform float flakeScale, uFlake;', 'uniform float flakeScale, uFlake, uFade; uniform vec3 uGB;').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
-  { float gy = vFlakeP.y + 0.05 * sin( vFlakeP.z * 1.4 + 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, uGB, uFade * smoothstep( 0.6, 0.98, gy ) ); } // colour at the sills, black at the shoulders`); }
+  { float gy = vFlakeP.y + 0.05 * sin( vFlakeP.z * 1.4 + 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, uGB, uFade * smoothstep( 0.42, 0.8, gy ) ); } // colour at the sills, black at the shoulders`); }
   // only the base layer is disturbed; clearcoatNormal is computed separately and stays mirror smooth
   f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
   {

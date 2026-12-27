@@ -1,14 +1,14 @@
 // Player car physics: four spring-damper suspension rays, a low centre of mass, load-dependent tyres with a friction circle, Ackermann steering, speed-sensitive lock.
 // Runs at a fixed 120 Hz whatever the frame rate, then hands the pose to the renderer.
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), G = 9.81, H = 1 / 120;
-const M = 1380, IZ = 2100, IP = 1900, IR = 560, HCG = .4, K = 40000, DAMP = 3600, REST = M * G / 4 / K, WB = 2.98, TR = 1.76, RAD = .41;
-const GEAR = [3.1, 2.05, 1.48, 1.12, .9, .74], FINAL = 3.9, IDLE = 850, RED = 7200;
-export const WHEELS = [[TR / 2, 1.5], [-TR / 2, 1.5], [TR / 2, -1.48], [-TR / 2, -1.48]];
+const M = 1380, IZ = 1750, IP = 1900, IR = 560, HCG = .36, K = 40000, DAMP = 3600, REST = M * G / 4 / K, WB = 2.44, TR = 1.5, RAD = .327;
+const GEAR = [3.1, 2.05, 1.48, 1.12, .9, .74], FINAL = 3.1, IDLE = 850, RED = 7200;
+export const WHEELS = [[TR / 2, WB / 2], [-TR / 2, WB / 2], [TR / 2, -WB / 2], [-TR / 2, -WB / 2]];
 // world.car = the car's box against the town, edge(x, z) = where it cannot drive
 export function vehicle(ground, world, edge) {
   const s = { x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, vy: 0, pitch: 0, roll: 0, yv: 0, pv: 0, rv: 0, v: 0, steer: 0, wheel: [0, 0], comp: [REST, REST, REST, REST], load: [0, 0, 0, 0], spin: [0, 0, 0, 0], slip: 0, rpm: IDLE, gear: 1, throttle: 0, brake: 0, air: 0, hit: 0, gLong: 0, gLat: 0, rem: 0 }; let acc = 0, shift = 0, lastV = 0, lastL = 0; const was = [null, null, null, null], rise = [0, 0, 0, 0]; // how fast the road climbs under each wheel
   // contacts push the body out, take away the speed into the wall, scrape off a little along it and turn the car
-  const CW = .94, CL = 2.42, corners = [[CW, CL], [-CW, CL], [CW, -CL], [-CW, -CL]], out = { nx: 0, nz: 0, d: 0, x: 0, z: 0 };
+  const CW = .94, CL = 2.18, corners = [[CW, CL], [-CW, CL], [CW, -CL], [-CW, -CL]], out = { nx: 0, nz: 0, d: 0, x: 0, z: 0 };
   const rim = () => { const fx = Math.sin(s.h), fz = Math.cos(s.h); let n = 0, ax = 0, az = 0; for (const [a, b] of corners) { const px = fx * b + fz * a, pz = fz * b - fx * a; if (edge(s.x + px, s.z + pz)) { n++; ax += px; az += pz; } } if (!n) return null; const l = Math.hypot(ax, az); if (l < .01) return null; out.nx = -ax / l; out.nz = -az / l; out.d = .04; out.x = s.x + ax / n; out.z = s.z + az / n; return out; };
   function touch(c) { s.x += c.nx * Math.min(c.d, .3); s.z += c.nz * Math.min(c.d, .3); const vn = s.vx * c.nx + s.vz * c.nz; if (vn >= 0) return; s.hit = Math.max(s.hit, -vn); const j = -vn * 1.18; s.vx += c.nx * j; s.vz += c.nz * j; const tx = -c.nz, tz = c.nx, vt = s.vx * tx + s.vz * tz, f = Math.min(Math.abs(vt), j * .12) * Math.sign(vt); s.vx -= tx * f; s.vz -= tz * f; const rx = c.x - s.x, rz = c.z - s.z; s.yv = clamp(s.yv * .7 + clamp((rz * c.nx - rx * c.nz) * j * .09, -1.2, 1.2), -2.4, 2.4); }
   function step(i) {

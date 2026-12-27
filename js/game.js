@@ -78,7 +78,7 @@ const kiwi=pet('parrot',()=>0),parrot=kiwi.g;parrot.position.set(3.1,F1+.89,4.25
 const me=hero((x,z)=>groundAt(x,z,P.y)),handG=me.hand;me.express('smile',4);
 const P={x:0,z:3.4,y:F1,vy:0,v:0,h:Math.PI};scene.add(me.g);
 // ground height used by feet and paws
-const groundAt=(x,z,y=0)=>floorAt(x,z,y)??(z<14.1?0:groundY(x,z));
+const groundAt=(x,z,y=0)=>G.away?G.away.ground(x,z,y):floorAt(x,z,y)??(z<14.1?0:groundY(x,z));
 // ground rays: five short casts from waist height around the feet, the highest hit that can be stepped on wins
 const RAYS=[[0,0],[.11,0],[-.11,0],[0,.11],[0,-.11]];function groundRay(x,z,y){let g=-9;for(const[a,b]of RAYS){const h=groundAt(x+a,z+b,y);if(h>g&&h<=y+.42)g=h}return g<-8?groundAt(x,z,y):g}
 let jumpBuf=0,coyote=0,air=false;
@@ -110,7 +110,7 @@ let gameOpen=false,gKeyHook=null,gloop=0,hi=0,held=null;
 const kmh=document.getElementById('kmh'),holdEl=document.getElementById('hold'),TOUCH=matchMedia('(pointer:coarse)').matches,dropB=document.getElementById('bDrop');
 function hud(){holdEl.classList.toggle('off',!held);if(held)document.getElementById('holdn').textContent=cap(held.name)}
 function take(it){if(held){say('your hands are full, drop the '+held.name+' first (Q)');return}if(it.fl){removeFloat(it.fl);it.fl=null}held=it;it.held=true;handG.add(it.mesh);it.mesh.rotation.set(0,0,0);it.mesh.position.set(0,0,.15);beep(700,.1);say('you pick up the '+it.name+'. press Q to drop it, or give it to a pet with F');hud()}
-function drop(){if(!held)return;const it=held;scene.add(it.mesh);it.mesh.rotation.set(0,0,0);{let x=P.x+Math.sin(P.h)*.6,z=P.z+Math.cos(P.h)*.6;if(!inPool(x,z)&&!world.fits(x,z,P.y,.1)){x=P.x;z=P.z}it.y=groundAt(x,z,P.y);it.mesh.position.set(x,it.y+it.fy,z)}it.x=it.mesh.position.x;it.z=it.mesh.position.z;it.held=false;held=null;beep(300,.1);if(inPool(it.x,it.z)){it.fl=addFloat(it.mesh,.16,.07,it.x,it.z,{it,lift:it.fy*.4});burst(it.x,it.z,.25);say('it bobs on the water')}else say('you put it down');hud()}
+function drop(){if(!held)return;if(G.away)return say('it would float away down here. better hold on to it');const it=held;scene.add(it.mesh);it.mesh.rotation.set(0,0,0);{let x=P.x+Math.sin(P.h)*.6,z=P.z+Math.cos(P.h)*.6;if(!inPool(x,z)&&!world.fits(x,z,P.y,.1)){x=P.x;z=P.z}it.y=groundAt(x,z,P.y);it.mesh.position.set(x,it.y+it.fy,z)}it.x=it.mesh.position.x;it.z=it.mesh.position.z;it.held=false;held=null;beep(300,.1);if(inPool(it.x,it.z)){it.fl=addFloat(it.mesh,.16,.07,it.x,it.z,{it,lift:it.fy*.4});burst(it.x,it.z,.25);say('it bobs on the water')}else say('you put it down');hud()}
 dropB.onclick=()=>drop();
 const LA=(pts,mat)=>new THREE.Mesh(new THREE.LatheGeometry(pts.map(p=>new THREE.Vector2(p[0],p[1])),20),mat);
 function mkPick(key,emoji,name,mesh,x,y,z,fy,lv=F1){mesh.position.set(x,lv+y,z);mesh.traverse(m=>{if(m.isMesh)m.castShadow=true});scene.add(mesh);const it={key,emoji,name,mesh,x,z,y:lv,fy,r:1.3,pick:1,label:()=>'hand|pick up the '+name,fn(){take(it)}};items.push(it);return it}
@@ -167,7 +167,7 @@ const segs={};function seg(id,fn){const el=document.getElementById(id),bs=[...el
 seg('segDay',v=>{ctx();setHour([11,18.45,22][v]);if(night)setLamp(true);beep(450,.1);say(['a bright, sunny day','golden hour. everything glows','a starry night, the fairy lights come on'][v])});
 const rainB=document.getElementById('bRain'),setRain=v=>{ctx();sky.rain=v?1:0;rainB.classList.toggle('on',!!v);rainB.setAttribute('aria-pressed',!!v)};rainB.onclick=()=>{setRain(!sky.rain);beep(420,.15);say(sky.rain?'cozy rain taps on the skylights':'the clouds drift away')};sky.onThunder=()=>setTimeout(()=>noise(2.6,.2,160,50,.5),700+R()*1400);
 const placeEl=document.getElementById('place'),NAMES={};
-const placeName=()=>driving?'':isUp()?NAMES2[roomAt2(P.x,P.y,P.z)?.[0]]||(P.x<-26&&P.x>-36&&P.z<3?'Orangery':P.x>24?(P.z>-9&&P.z<9?'Terrace pool':'Pool terrace'):P.x<-24&&P.z<12?'Roof garden':'Terrace'):P.z<25?'Front garden':hooks.zone?.()||'Town';
+const placeName=()=>G.away?G.away.name():driving?'':isUp()?NAMES2[roomAt2(P.x,P.y,P.z)?.[0]]||(P.x<-26&&P.x>-36&&P.z<3?'Orangery':P.x>24?(P.z>-9&&P.z<9?'Terrace pool':'Pool terrace'):P.x<-24&&P.z<12?'Roof garden':'Terrace'):P.z<25?'Front garden':hooks.zone?.()||'Town';
 const fan=document.getElementById('fan'),fanB=document.getElementById('bFan'),setFan=o=>{fan.classList.toggle('open',o);fanB.setAttribute('aria-expanded',o)};fanB.onclick=()=>setFan(!fan.classList.contains('open'));fan.querySelectorAll('.f').forEach(b=>b.addEventListener('click',()=>setFan(false)));
 document.getElementById('bHome').onclick=()=>{hooks.closeAll?.();sitting=auto=climb=G.script=null;G.lock=false;me.pose='';me.tuck=me.lounge=false;G.food?.clear();P.v=P.vy=leapV=jog=0;air=false;P.y=F1;P.x=0;P.z=3.4;P.h=Math.PI;beep(500,.2);say('home sweet home')};
 document.getElementById('bDance').onclick=()=>{ctx();if(sitting)stand();dancing=5;[0,2,4,2,5,4,2,0].forEach((n,i)=>setTimeout(()=>beep(sc5[n],.2,.07,'square'),i*200));say('you dance like nobody is watching')};
@@ -182,7 +182,7 @@ const spot=new THREE.SpotLight(0xfff3d0,0,60,.55,.6,1.2);spot.position.set(0,.9,
 const carCol={x1:0,x2:0,z1:0,z2:0};
 /* ---- collision: see physics.js. Builders push padded boxes into `colliders` (ground), `solids` (rooftops) and `cols` (the mansion) ---- */
 // where feet cannot be: storeys without a floor, the stone base, the edge of a roof, the sea and the end of the map
-function edge(x,z,y=0){if(z<30){if(edge2(x,z,y))return true;if(inPool0(x,z)&&y>1){const b=y<B0-.6?.28:0;return b>0&&!(inPool0(x-b,z)&&inPool0(x+b,z)&&inPool0(x,z-b)&&inPool0(x,z+b))}if(y>2.6)return false}else if(y>2.6&&groundY(x,z)<y-1)return deckAt(x,z,y)===null;return z<13.9||x<LIM.x0||x>LIM.x&&!(onCape(x,z)?capeOk(x,z):seaside(x,z))||z>LIM.z}
+function edge(x,z,y=0){if(G.away)return G.away.edge(x,z,y);if(z<30){if(edge2(x,z,y))return true;if(inPool0(x,z)&&y>1){const b=y<B0-.6?.28:0;return b>0&&!(inPool0(x-b,z)&&inPool0(x+b,z)&&inPool0(x,z-b)&&inPool0(x,z+b))}if(y>2.6)return false}else if(y>2.6&&groundY(x,z)<y-1)return deckAt(x,z,y)===null;return z<13.9||x<LIM.x0||x>LIM.x&&!(onCape(x,z)?capeOk(x,z):seaside(x,z))||z>LIM.z}
 const world=makeWorld(edge,(x,z,y)=>groundAt(x,z,y)),known=[0,0,0];
 function newBoxes(){for(;known[0]<colliders.length;known[0]++){const c=colliders[known[0]],y=c.y0??groundY((c.x1+c.x2)/2,Math.max(14.2,(c.z1+c.z2)/2));world.add(c,.25,.05,c.y0??y-4,c.y1??y+2.6)}for(;known[1]<solids.length;known[1]++)world.add(solids[known[1]],.25,.1,3,30);for(;known[2]<cols.length;known[2]++)world.add(cols[known[2]],cols[known[2]].trim??.2,.2)}
 function blocked(x,z,pad=0,y=0){if(known[0]<colliders.length||known[1]<solids.length||known[2]<cols.length)newBoxes();return edge(x,z,y)||world.point(x,z,pad,y)}
@@ -191,7 +191,7 @@ function enterCar(){if(sitting)stand();driving=true;me.g.visible=false;for(const
 function exitCar(){driving=false;phys.vx=phys.vz=0;pcar.v=0;engine(false,phys);sfx('car_door',{v:.6,rate:.96});setCarCol();for(const[a,b]of[[2,0],[-2,0],[0,3.2],[0,-3.2]]){const x=pcar.x+Math.cos(pcar.h)*a+Math.sin(pcar.h)*b,z=pcar.z-Math.sin(pcar.h)*a+Math.cos(pcar.h)*b;P.x=x;P.z=z;if(world.fits(x,z,groundAt(x,z,pcar.y+.3)))break}P.y=groundAt(P.x,P.z,pcar.y+.5);P.vy=0;me.g.visible=true;say('you step out of the car')}
 const toggleRoof=()=>{const o=!save.car.open;save.car.open=o;pc.setRoof(o);keep();noise(1.6,.05,300,240,2);say(o?'the roof slides away. hello sunshine':'roof closed')};
 const carItem={x:6.5,z:20,r:3.4,label:()=>driving?'door-open|get out of the car':'car|get in the car',fn(){driving?exitCar():enterCar()},label2:()=>driving?'megaphone|honk':'spray-can|customise the car',fn2(){if(driving)horn(.42);else openGarage()}};items.push(carItem);
-const bhb=document.getElementById('bHome'),bho=bhb.onclick;bhb.onclick=()=>{if(driving)exitCar();bho()};
+const bhb=document.getElementById('bHome'),bho=bhb.onclick;bhb.onclick=()=>{if(G.away)return G.away.home();if(driving)exitCar();bho()};
 /* ---- city: see city.js ---- */
 const city=buildCity(colliders),{bld,fount}=city;
 /* yard & house front */
@@ -224,6 +224,7 @@ function drive(dt,t){carItem.x=pcar.x;carItem.z=pcar.z;carItem.bias=driving?100:
  if(driving){P.x=pcar.x;P.z=pcar.z;engine(true,phys,DR.cock);const fx=Math.sin(pcar.h),fz=Math.cos(pcar.h);if(DR.cock){const lx=fz,lz=-fx;camera.position.set(pcar.x+pc.seat.z*fx+pc.seat.x*lx,pcar.y+pc.seat.y,pcar.z+pc.seat.z*fz+pc.seat.x*lz);lookC.set(pcar.x+fx*12+lx*(phys.steer*3+.2),pcar.y+.72+phys.pitch*5,pcar.z+fz*12+lz*(phys.steer*3+.2));camera.up.set(lx*phys.roll,1,lz*phys.roll);camera.lookAt(lookC);camera.up.set(0,1,0);camera.fov=68}else chaseCam(dt,fx,fz);
   const k=Math.round(Math.abs(pcar.v)*3.6);if(kmh.last!==k){kmh.last=k;kmh.textContent=k}wasDrv=true}else if(wasDrv){wasDrv=false;hud()}}
 anim.push((t,dt)=>{
+ if(G.away)return updateMe(dt,t);
  const out=driving||P.z>15&&!isUp();
  if(P.z>15&&!isUp()&&!seenCity){seenCity=true;say('welcome to town! a new one is built every visit. tap the map to jump around town, your Porsche is in the driveway')}
  const tx=driving?pcar.x:P.x,tz=driving?pcar.z:P.z;
@@ -279,7 +280,7 @@ addEventListener('keydown',e=>{if(driving&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&ke
 anim.push((t,dt)=>{document.body.classList.toggle('drv',driving);if(!driving)drag=null;if(drag===null)wdg*=Math.max(0,1-7*dt);DR.s=-wdg/90;whl.style.transform='rotate('+wdg+'deg)';if(!driving)DR.g=DR.b=DR.h=0});
 /* minimap */
 const mc=document.getElementById('mini'),mg=mc.getContext('2d');
-anim.push(()=>{const px=driving?pcar.x:P.x,pz=driving?pcar.z:P.z,s=.8,W=mc.width,H=mc.height;mg.fillStyle=px>330?'#3f8fb0':'#46703a';mg.fillRect(0,0,W,H);mg.drawImage(city.map,(city.mapX-px)*s+W/2,(city.mapZ-pz)*s+H/2,city.map.width*s,city.map.height*s);mg.fillStyle='#d9d2c5';mg.fillRect((-46-px)*s+W/2,(-7-pz)*s+H/2,92*s,21*s);mg.fillStyle='#d9534a';mg.beginPath();mg.arc((pcar.x-px)*s+W/2,(pcar.z-pz)*s+H/2,7,0,7);mg.fill();mg.fillStyle='#fff';mg.beginPath();mg.arc(W/2,H/2,7,0,7);mg.fill();mg.strokeStyle='rgba(20,17,15,.7)';mg.lineWidth=2.5;mg.stroke();hooks.mini?.(mg,x=>(x-px)*s+W/2,z=>(z-pz)*s+H/2,W)});
+anim.push(()=>{const px=driving?pcar.x:P.x,pz=driving?pcar.z:P.z,s=.8,W=mc.width,H=mc.height;if(G.away)return G.away.mini(mg,W);mg.fillStyle=px>330?'#3f8fb0':'#46703a';mg.fillRect(0,0,W,H);mg.drawImage(city.map,(city.mapX-px)*s+W/2,(city.mapZ-pz)*s+H/2,city.map.width*s,city.map.height*s);mg.fillStyle='#d9d2c5';mg.fillRect((-46-px)*s+W/2,(-7-pz)*s+H/2,92*s,21*s);mg.fillStyle='#d9534a';mg.beginPath();mg.arc((pcar.x-px)*s+W/2,(pcar.z-pz)*s+H/2,7,0,7);mg.fill();mg.fillStyle='#fff';mg.beginPath();mg.arc(W/2,H/2,7,0,7);mg.fill();mg.strokeStyle='rgba(20,17,15,.7)';mg.lineWidth=2.5;mg.stroke();hooks.mini?.(mg,x=>(x-px)*s+W/2,z=>(z-pz)*s+H/2,W)});
 })();
 Object.defineProperties(G,{keys:{get:()=>keys},driving:{get:()=>driving},held:{get:()=>held},near:{get:()=>near},sitting:{get:()=>sitting},auto:{get:()=>auto,set:v=>{auto=v}},night:{get:()=>night},inTown:{get:()=>P.z>15&&!isUp()||driving},up:{get:()=>!driving&&isUp()},camYaw:{get:()=>camYaw,set:v=>{camYaw=v}},camPitch:{get:()=>camPitch,set:v=>{camPitch=v}},orbit:{set:v=>{orbit=v}},zoom:{get:()=>zoom,set:v=>{zoom=v}},dance:{set:v=>{dancing=v}},viewHook:{set:f=>{viewHook=f}},idle:{get:()=>idleT},hidTown:{get:()=>hidTown},room:{get:()=>driving?'':isUp()?roomAt2(P.x,P.y,P.z)?.[0]||(P.x>23&&Math.abs(P.z)<8?'pool':'terrace'):'out'}});
 Object.assign(G,{beep,noise,screen,toggleMusic,scene,THREE,openGame,closeGame,burst,splash,gc,mini:gkey=>{gKeyHook=gkey},P,me,items,colliders,pets,dog,cat,bunny,shell,hamster,kiwi,parrot,pcar,pc,phys,traffic,city,carItem,anim,joy:()=>joy,say,cap,seg,box,ball,lathe,plane,table,solid,M,FAB,WOOD,STONE,CARPET,surf,rgeo,tex,mkPick,take,drop,sitOn,stand,blocked:(x,z,p,y)=>blocked(x,z,p,y??(isUp()?P.y:0)),groundAt,setHour,setRain,setLamp,setNight,enterCar,exitCar,segH,TOUCH,NAMES,NAME,world,freeCol:c=>world.remove(c),edge:(...a)=>edge(...a),st,outdoors,sc5,release(it){if(held===it){held=null;it.held=false;hud()}},stopClimb(){climb=null}});
@@ -317,7 +318,10 @@ function clearCam(tx,ty,tz){let x=camera.position.x,y=camera.position.y,z=camera
  if(tz>14.9&&ty<4&&z<14.75&&y<3.9&&Math.abs(x)<46.5){const k=(tz-14.75)/(tz-z);x=tx+(x-tx)*k;y=ty+(y-ty)*k+(1-k)*.5;z=14.75}camera.position.set(x,Math.max(y,groundY(x,z)+.35),z)}
 let airY=0,air0=0,baseY=F1;
 const MX1=Math.min(...ROOMS2.map(r=>r[1])),MX2=Math.max(...ROOMS2.map(r=>r[3])),MZ1=Math.min(...ROOMS2.map(r=>r[2])),MZ2=Math.max(...ROOMS2.map(r=>r[4]));
-function walkCam(dt,moving){
+// under the sea: the same orbiting view, kept in front of whatever stands between it and her
+function awayCam(dt,moving){const A=G.away,k=1-Math.exp(-dt*4);camera.fov=50;orbit=Math.max(0,orbit-dt);if(!orbit&&!dragging&&moving){const stick=joy.x||joy.y,off=Math.abs(Math.atan2(Math.sin(P.h+Math.PI-camYaw),Math.cos(P.h+Math.PI-camYaw)));if(!stick||off<1.9)camYaw=turn(camYaw,P.h+Math.PI,1-Math.exp(-dt*(stick?.45:2.1)));camPitch+=(.27-camPitch)*k*.4}
+ if(Math.abs(baseY-P.y)>4)baseY=P.y;baseY+=(P.y-baseY)*Math.min(1,k*1.7);lookY+=(1.35-lookY)*k;const c=Math.cos(camPitch),dx=Math.sin(camYaw)*c,dy=Math.sin(camPitch),dz=Math.cos(camYaw)*c,ty=baseY+lookY,want=A.dist*zoom,far=Math.max(A.near,A.clear(P.x,ty,P.z,dx,dy,dz,want+.3)-.3);camD=far<camD?far:camD+(Math.min(want,far)-camD)*k;MU.uCut.value.set(P.x,0,P.z,1);camera.position.set(P.x+dx*camD,ty+dy*camD,P.z+dz*camD);camera.lookAt(P.x,ty,P.z)}
+function walkCam(dt,moving){if(G.away)return awayCam(dt,moving);
  const rm2=roomAt2(P.x,P.y,P.z),out=isUp()?!rm2:P.z>15,lv=floorAt(P.x,P.z,P.y);camera.fov=50;if(out!==wasOut){wasOut=out;orbit=0;if(out)camPitch=.3}
  const k=1-Math.exp(-dt*4),shop=out&&P.y<2.6?G.shopAt?.(P.x,P.z):null;
  // the camera never turns on its own while she stands still; when she walks it swings round behind her so you see where she is going
@@ -389,31 +393,31 @@ function walk(dt,nm,dx,dz,mag,gait){
  // vertical motion: gravity, buoyancy and quadratic drag in the water, soft steps on land
  if(climb){climb.t+=dt/.95;const k=Math.min(1,climb.t),u=k<.6?k/.6:1,f=k<.45?0:(k-.45)/.55;P.y=climb.y+(B0-climb.y)*(u*u*(3-2*u));P.x=climb.x+(climb.tx-climb.x)*f;P.z=climb.z+(climb.tz-climb.z)*f;P.vy=0;if(k>=1){climb=null;P.y=B0}}
  else if(G.script){if(!G.script(dt))G.script=null}
- else if(!sitting){const gy=groundRay(P.x,P.z,P.y);coyote=!air&&P.y<=gy+.05&&sub<.35?.13:coyote-dt;jumpBuf-=dt;if(jumpBuf>0&&coyote>0&&!nm){jumpBuf=coyote=0;P.vy=3.35;air=true;dancing=0;me.jump=1}if(P.y<gy-.5)P.y=gy;if(P.vy>0||air||P.y>gy+.4||sub>.5){P.vy+=(-9.8+9.8*sub/.865)*dt;P.vy-=P.vy*(sub*(1.9+Math.abs(P.vy)*1.6)+.05)*dt;P.y+=P.vy*dt;if(P.y<=gy){if(air&&sub<.2)me.land=Math.min(1,-P.vy/4);P.y=gy;P.vy=0;air=false}if(sub>.3)air=false}else{P.y+=(gy-P.y)*(1-Math.exp(-dt*16));P.vy=0}}else air=false;
+ else if(!sitting){const gy=groundRay(P.x,P.z,P.y);coyote=!air&&P.y<=gy+.05&&sub<.35?.13:coyote-dt;jumpBuf-=dt;if(jumpBuf>0&&coyote>0&&!nm){jumpBuf=coyote=0;P.vy=3.35;air=true;dancing=0;me.jump=1}if(P.y<gy-.5)P.y=gy;if(P.vy>0||air||P.y>gy+.4||sub>.5){P.vy+=(G.away?-2.6:-9.8+9.8*sub/.865)*dt;P.vy-=P.vy*(sub*(1.9+Math.abs(P.vy)*1.6)+.05)*dt;P.y+=P.vy*dt;if(P.y<=gy){if(air&&sub<.2)me.land=Math.min(1,-P.vy/4);P.y=gy;P.vy=0;air=false}if(sub>.3)air=false}else{P.y+=(gy-P.y)*(1-Math.exp(-dt*16));P.vy=0}}else air=false;
  if(inP){const s2=clamp((wy-P.y)/1.62,0,1);if(wasSub<.02&&s2>=.02&&P.vy<-1.2){const w=clamp(-P.vy/3.4,.4,1.5);burst(P.x,P.z,w);noise(.55,.22*w);leapV=0;me.express('surprise',1.2)}wasSub=s2;if(s2>.15)me.soak(Math.min(1,s2*1.4));wake-=dt;if(wake<0&&s2>.03){wake=swim?.11:.16;if(P.v>.25||Math.abs(P.vy)>.25){ripplePool(P.x+Math.sin(P.h)*.4,P.z+Math.cos(P.h)*.4,-.02-.022*P.v,.24);if(swim&&P.v>.8&&R()<.5)for(let i=0;i<4;i++)drip(P.x-Math.sin(P.h)*.7+(R()-.5)*.3,B0+.12,P.z-Math.cos(P.h)*.7+(R()-.5)*.3)}else if(swim)ripplePool(P.x+(R()-.5)*.7,P.z+(R()-.5)*.7,-.012,.18)}}
  else{wasSub=0;if(me.wet>.03&&P.y>B0-.1&&P.y<B0+.2&&P.x>23&&Math.abs(P.z)<8){stepD+=P.v*dt;if(stepD>.6){stepD=0;stepS=-stepS;wetSpot(P.x+Math.cos(P.h)*.1*stepS,P.z-Math.sin(P.h)*.1*stepS,.15,Math.min(1,.35+me.wet))}if(me.wet>.75&&R()<dt*26)drip(P.x+(R()-.5)*.3,P.y+.5+R()*.7,P.z+(R()-.5)*.3)}}
  return moving}
 function frame(now=0){if(paused)return;raf=requestAnimationFrame(frame);if(gfx.cap&&now-lastF<1000/gfx.cap-3)return;lastF=now;
- const dt=clamp(clock.getDelta(),.001,.05),t=simT+=dt;glide(dt);sky.update(dt,save.set.freeze);rainSound(sky.over,!driving&&isUp()&&!!roomAt2(P.x,P.y,P.z));const rl=skyOf();if(rl!==segs.now){segs.now=rl;skySeg()}
+ const dt=clamp(clock.getDelta(),.001,.05),t=simT+=dt;glide(dt);sky.update(dt,save.set.freeze);rainSound(G.away?0:sky.over,!driving&&isUp()&&!!roomAt2(P.x,P.y,P.z));const rl=skyOf();if(rl!==segs.now){segs.now=rl;skySeg()}
  const nm=gameOpen||driving||G.lock;let dx=nm?0:keys.d-keys.a+joy.x,dz=nm?0:keys.s-keys.w+joy.y,mag=Math.min(1,Math.hypot(dx,dz)),steer=mag>.08;if(jog>0)jog-=dt;idleT+=dt;if(steer||driving||gameOpen||G.lock||pointers.size)idleT=0;if(P.x===seen.x&&P.y===seen.y&&P.z===seen.z)put(P,sim);if(steer){auto=null;jog=0;if(sitting&&!G.script)stand()}
  if(G.lock&&Math.hypot(joy.x,joy.y)>.35)hooks.free?.();if(G.lock&&!hooks.panelOpen?.()&&!G.busy&&(keys.w||keys.a||keys.s||keys.d||Math.hypot(joy.x,joy.y)>.35)){if((lockT+=dt)>1.2){G.lock=false;lockT=0}}else lockT=0;
  blocked(P.x,P.z);const gait=me.motion();put(prv,P);stepT+=dt;let moving=false;while(stepT>=STEP){stepT-=STEP;put(prv,P);moving=walk(STEP,nm,dx,dz,mag,gait)}
  put(sim,P);if(Math.hypot(sim.x-prv.x,sim.y-prv.y,sim.z-prv.z)<.4){const k=stepT/STEP;P.x=prv.x+(sim.x-prv.x)*k;P.y=prv.y+(sim.y-prv.y)*k;P.z=prv.z+(sim.z-prv.z)*k}put(seen,P);
  if(splashy>0){splashy-=dt;if(R()<dt*7){burst(P.x+Math.sin(P.h)*.6+(R()-.5)*.5,P.z+Math.cos(P.h)*.6+(R()-.5)*.5,.3+R()*.25);noise(.25,.07)}}
- me.windy=isUp()&&roomAt2(P.x,P.y,P.z)?.05:.55+sky.over*.7;me.air=air&&!sitting;me.swim=swimming&&!climb;me.swimV=P.v;me.sit=!!sitting;swimmer.x=inPool(P.x,P.z)?P.x:0;swimmer.z=P.z;swimmer.v=P.v;
+ me.windy=G.away?.22:isUp()&&roomAt2(P.x,P.y,P.z)?.05:.55+sky.over*.7;me.air=air&&!sitting;me.swim=swimming&&!climb;me.swimV=P.v;me.sit=!!sitting;swimmer.x=inPool(P.x,P.z)?P.x:0;swimmer.z=P.z;swimmer.v=P.v;
  /* pets wander */
- const hy=me.g.position.y+1.5;for(const p of pets){const g=p.g;let x=g.position.x,z=g.position.z;let want=0;if(!p.task&&!driving&&Math.abs(P.y-p.y)>2.2&&isUp()){p.far=(p.far||0)+dt;if(p.far>4+pets.indexOf(p)){for(let i=0;i<24;i++){const a=R()*6.28,r=1.2+R()*2.2,nx=P.x+Math.cos(a)*r,nz=P.z+Math.sin(a)*r,h=groundAt(nx,nz,P.y);if(Math.abs(h-P.y)<.2&&!blocked(nx,nz,.1,P.y)&&!inPool0(nx,nz)){x=p.tx=nx;z=p.tz=nz;p.y=P.y;p.far=0;p.wait=1+R()*2;g.position.set(x,p.y,z);break}}}}else p.far=0;const pd=Math.hypot(P.x-x,P.z-z);
+ const hy=me.g.position.y+1.5;if(!G.away)for(const p of pets){const g=p.g;let x=g.position.x,z=g.position.z;let want=0;if(!p.task&&!driving&&Math.abs(P.y-p.y)>2.2&&isUp()){p.far=(p.far||0)+dt;if(p.far>4+pets.indexOf(p)){for(let i=0;i<24;i++){const a=R()*6.28,r=1.2+R()*2.2,nx=P.x+Math.cos(a)*r,nz=P.z+Math.sin(a)*r,h=groundAt(nx,nz,P.y);if(Math.abs(h-P.y)<.2&&!blocked(nx,nz,.1,P.y)&&!inPool0(nx,nz)){x=p.tx=nx;z=p.tz=nz;p.y=P.y;p.far=0;p.wait=1+R()*2;g.position.set(x,p.y,z);break}}}}else p.far=0;const pd=Math.hypot(P.x-x,P.z-z);
   if(p.task)want=p.task(dt,p)||0;else if(p.wait>0)p.wait-=dt;else{const ddx=p.tx-x,ddz=p.tz-z,d=Math.hypot(ddx,ddz);
    if(d<.18){p.wait=1.5+R()*5;const U=p.y>2.6;p.tx=clamp(x+(R()-.5)*7,U?-21:-44,U?21:44);p.tz=clamp(z+(R()-.5)*7,U?-12.4:15,U?4.4:23)}
    else{const a=Math.atan2(ddx,ddz),e=Math.abs(Math.atan2(Math.sin(a-p.h),Math.cos(a-p.h)));p.h=turn(p.h,a,1-Math.exp(-dt*5));want=p.speed*(e>1?.15:1);
     const s=p.v*dt,nx=x+Math.sin(p.h)*s,nz=z+Math.cos(p.h)*s;if(!blocked(nx,nz,-.1,p.y)&&(p.y>2.6||!inPool0(nx,nz))){g.position.x=nx;g.position.z=nz;if(p.y>2.6)p.y+=((floorAt(nx,nz,p.y)??p.y)-p.y)*Math.min(1,dt*12)}else{p.v=want=0;p.wait=.3;p.tx=x+(R()-.5)*4;p.tz=z+(R()-.5)*4}}}
   p.v+=(want-p.v)*(1-Math.exp(-dt*6));g.rotation.y=p.h;if(g.visible=Math.hypot(camera.position.x-x,camera.position.z-z)<45)p.c.update(dt,p.v,pd<3.2&&!driving?eyeP.set(P.x,hy,P.z):null,p.seat??(p.wait>1.2&&p.v<.05&&(p.kind==='dog'||p.kind==='cat')?1:0))}
- parrot.rotation.y=Math.sin(t*.25)*.4+.2;kiwi.update(dt,0,P.y>2.6&&P.y<5&&Math.hypot(P.x-3.1,P.z-4.25)<4?eyeP.set(P.x,hy,P.z):null);
+ if(!G.away)parrot.rotation.y=Math.sin(t*.25)*.4+.2,kiwi.update(dt,0,P.y>2.6&&P.y<5&&Math.hypot(P.x-3.1,P.z-4.25)<4?eyeP.set(P.x,hy,P.z):null);
  me.look=me.gaze==='camera'?camera.position:lookFor();updateRoom(driving?null:roomAt2(P.x,P.y,P.z),floorAt(P.x,P.z,P.y)??0);
  if(!driving)walkCam(dt,!!moving);
- for(const q of screens)if(q.on&&t-q.last>.066&&Math.abs(q.x-P.x)<16){q.last=t;q.draw(t)}
- let best=null,bd=1e9;for(const it of items){if(it.held||it.off||Math.abs((it.p?it.p.y:it.y||0)-P.y)>1.5&&it!==carItem)continue;const q=ipos(it),d=Math.hypot(P.x-q.x,P.z-q.z)-(it.bias||(it.pick?.5:0));if(d<it.r&&d<bd){bd=d;best=it}}
+ if(!G.away)for(const q of screens)if(q.on&&t-q.last>.066&&Math.abs(q.x-P.x)<16){q.last=t;q.draw(t)}
+ let best=null,bd=1e9;for(const it of G.away?G.away.items:items){if(it.held||it.off||Math.abs((it.p?it.p.y:it.y||0)-P.y)>1.5&&it!==carItem)continue;const q=ipos(it),d=Math.hypot(P.x-q.x,P.z-q.z)-(it.bias||(it.pick?.5:0));if(d<it.r&&d<bd){bd=d;best=it}}
  near=best;lab(act,best?best.label():'','E');lab(act2,best&&best.fn2?best.label2():'','F');
  const rn=placeName();if(rn!==placeEl.last){placeEl.last=rn;placeEl.textContent=rn}
- anim.forEach(f=>f(t,dt));gfx.focus.set(P.x,P.y+1,P.z);camera.fov=fitFov(camera.fov,camera.aspect,dt);hooks.cam?.(dt);window.__game.cam?.(camera);camera.updateMatrixWorld();visibility(t);gfx.render(dt,t);hooks.after?.()}
+ anim.forEach(f=>f(t,dt));G.away?.frame(dt,t);gfx.focus.set(P.x,P.y+1,P.z);camera.fov=fitFov(camera.fov,camera.aspect,dt);hooks.cam?.(dt);window.__game.cam?.(camera);camera.updateMatrixWorld();if(!G.away)visibility(t);gfx.render(dt,t);hooks.after?.()}
 export const start=()=>{clock.getDelta();frame();pause()};

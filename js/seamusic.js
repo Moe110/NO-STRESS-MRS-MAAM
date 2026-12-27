@@ -2,7 +2,7 @@
 // so it grows as she walks up to it. The tune was written for this game.
 import { stage, stand } from './audio.js';
 
-const hz = n => 440 * 2 ** ((n - 69) / 12), BPM = 126, B = 60 / BPM;
+const hz = n => 440 * 2 ** ((n - 69) / 12), BPM = 126, B0 = 60 / BPM; let B = B0;
 // 24 bars of three beats: chord roots with their notes, then the tune as [note, beats]
 const CH = { F: [41, 57, 60, 65], C7: [36, 58, 60, 64], Bb: [34, 58, 62, 65], Gm: [43, 58, 62, 67], Dm: [38, 57, 62, 65], A7: [45, 57, 61, 67] }, SONG = 'F F C7 C7 Gm C7 F C7 F A7 Dm Bb F C7 F F Bb Bb F Dm Gm C7 F F'.split(' ');
 const TUNE = [[69, 1.5], [72, .5], [69, 1], [65, 2], [0, 1], [67, 1.5], [70, .5], [67, 1], [64, 3], [62, 1], [67, 1], [70, 1], [69, 1], [67, 1], [64, 1], [65, 2], [69, 1], [67, 3], [69, 1.5], [72, .5], [77, 1], [76, 2], [73, 1], [74, 1.5], [72, .5], [69, 1], [70, 2], [74, 1], [72, 1], [69, 1], [65, 1], [67, 1.5], [69, .5], [67, 1], [65, 3], [0, 3], [74, 2], [77, 1], [74, 1], [70, 2], [72, 1.5], [74, .5], [72, 1], [69, 2], [65, 1], [70, 1], [69, 1], [67, 1], [64, 1.5], [67, .5], [72, 1], [65, 3], [0, 3]];
@@ -18,6 +18,6 @@ function pump() {
     const second = Math.floor(beat / (SONG.length * 3)) % 2; let at = wait; while (at < 1 - 1e-6 && k < TUNE.length) { const [n, l] = TUNE[k++], t = next + at * B; if (n) { if (second) { note(hz(n + 12), t, Math.min(1.5, l * B * 1.6), .05, 'sine', 6000); note(hz(n + 12) * 3.93, t, .12, .01, 'sine', 9000); } else { note(hz(n), t, l * B * .96, .03, 'sawtooth', 1700, { soft: .04, hold: 1, vib: l > 1 }); note(hz(n) * 1.004, t, l * B * .96, .022, 'square', 1300, { soft: .05, hold: 1 }); } } at += l; } wait = at - 1; beat++; next += B; }
 }
 export const band = { get on() { return on; },
-  play(v, x, y, z) { if (v === on) return; if (v) { S = stage(); if (!S) return; stand(x, y, z); beat = k = 0; wait = 0; next = S.ac.currentTime + .15; timer = setInterval(pump, 80); } else { clearInterval(timer); S?.in.gain.setTargetAtTime(0, S.ac.currentTime, .2); } on = v; },
+  play(v, x, y, z, fast = 1) { if (v === on) return; if (v) { B = B0 / fast; S = stage(); if (!S) return; stand(x, y, z); beat = k = 0; wait = 0; next = S.ac.currentTime + .15; timer = setInterval(pump, 80); } else { clearInterval(timer); S?.in.gain.setTargetAtTime(0, S.ac.currentTime, .2); } on = v; },
   // quiet: something else is playing (a radio) or somebody talks
   update(quiet = 0) { if (!on) return; duck += ((1 - quiet) - duck) * .05; S.in.gain.setTargetAtTime(S.vol * 1.1 * duck, S.ac.currentTime, .25); } };

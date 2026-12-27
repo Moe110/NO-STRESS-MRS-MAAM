@@ -31,6 +31,10 @@ The pets, the pool, the wrinkle map and the baked house lighting were made for t
 
 Sound effects (`assets/sfx.mp3`) were synthesised for this game with `tools/sounds.mjs`; no recordings are used.
 
+Car engines (`js/engine.js`, `js/engine-worklet.js`) are calculated live, one setup per car. The combustion part is adapted from [Engine Sim](https://github.com/YigitSalihEmecen/Engine_Sim) by Yigit Salih Emecen, MIT licence; the licence text is in the file. The description of [engine-sound-lab](https://github.com/geoffmyers/engine-sound-lab) (GPL v3) was read for ideas; none of its code is used.
+
+The rooms inside the stone head, the rock and the bucket, the extra furniture in the restaurant and the pineapple, Pip the old till, the painted clouds, the time cards, the story, all its dialogue and the undersea sounds were made for this game. Sound files that a player adds stay on their own computer or in their own browser and are not part of this repository.
+
 SpongeBob SquarePants, its characters and its places belong to Paramount / Nickelodeon. This is an unofficial fan project, not made or approved by them, and the licences above are only what the uploaders stated. The skeletons and movements of the characters (except the bones and standing pose in Patrick's file), the baked light, the kelp, the boardwalk waltz, every sound on the phone, the "much later" cards, the lantern jellies, air helmets, bubbles, the Grill Shift game, the scavenger hunt objects and the worksheet are original to this game.
 
 Car names and badges belong to their makers. This project is not connected with any of them.

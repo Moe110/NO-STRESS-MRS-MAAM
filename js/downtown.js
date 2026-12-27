@@ -1,14 +1,14 @@
 // Downtown: Rosewater Avenue with its walk-in shops, the Galleria Rosa mall, and towers built from one instanced storey per style.
 import * as T from 'three';
-import { scene, gfx, vLight } from './gfx.js';
+import { scene, vLight } from './gfx.js';
 import { sky } from './sky.js';
 import { save, keep } from './save.js';
 import { ui, tile, price } from './ui.js';
-import { instance, scatter } from './assets.js';
+import { instance } from './assets.js';
 import { register } from './materials.js';
 import { jets } from './jets.js';
 import { FISH } from './fish.js';
-import { Bag, mat, tx, glow, glassM, canvas, texM, label, plant, tree, rail, shoe, bagShape, cushion, picture, garment, PI, R, pick, clamp } from './kit.js';
+import { Bag, mat, tx, glow, canvas, texM, label, plant, tree, rail, shoe, bagShape, cushion, picture, PI, R, pick } from './kit.js';
 
 const Y = .14, NZ = 142.4, SZ = 157.6; // the pavements on both sides of the avenue
 export function makeDowntown(G, town) {

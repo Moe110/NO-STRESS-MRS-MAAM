@@ -1,14 +1,13 @@
 // The seaside: sand, a living sea, the boardwalk, a pier with a Ferris wheel to ride and fish to catch, and fireworks over the water.
 import * as T from 'three';
-import { scene, gfx, vLight, camera } from './gfx.js';
+import { scene, gfx, vLight } from './gfx.js';
 import { sky } from './sky.js';
 import { save, keep } from './save.js';
 import { ui, tile } from './ui.js';
-import { ic } from './icons.js';
 import { SEA, PIER, sandY } from './city.js';
 import { register, U, QUAL } from './materials.js';
 import { scatter } from './assets.js';
-import { Bag, mat, tx, glow, canvas, texM, label, plant, PI, R, pick, clamp } from './kit.js';
+import { Bag, glow, canvas, label, PI, R, pick, clamp } from './kit.js';
 import { catchOne, fishMesh } from './fish.js';
 
 const Y = .14, CX = 257, CZ = PIER.z, CY = PIER.y + 11, RAD = 9.4, N = 12;

@@ -1,4 +1,4 @@
-// Everything you hear. Steps, water, doors, birds, voices and the car come from one small MP3 (assets/sfx.mp3, made by tools/sounds.mjs),
+// Everything you hear. Water, doors, birds, voices and the car come from one small MP3 (assets/sfx.mp3, made by tools/sounds.mjs),
 // played in layers with distance, direction and a little room echo. Interface notes, rain and the lo-fi radio are synthesised live.
 import { SFX } from './sfxmap.js';
 const R = Math.random; let ac = null, master, music, fx, ana, bins, nbuf, echo, bank = null, off0 = 0, data = null, live = 0; const vol = { music: .8, sfx: 1 }, loops = {}, last1 = {}, ear = { x: 0, y: 0, z: 0, h: 0, wet: 0 };
@@ -8,7 +8,7 @@ export function ctx() {
   const lim = ac.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.attack.value = .003; lim.release.value = .18; master = ac.createGain(); master.connect(lim); lim.connect(ac.destination); fx = ac.createGain(); fx.connect(master); fx.gain.value = vol.sfx;
   music = ac.createGain(); music.gain.value = 0; const far = music.far = ac.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 9000; ana = ac.createAnalyser(); ana.fftSize = 256; ana.smoothingTimeConstant = .7; bins = new Uint8Array(128); music.connect(ana); music.connect(far); far.connect(master);
   nbuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = R() * 2 - 1;
-  // one short room for the whole mansion: steps and doors send a little of themselves into it
+  // one short room for the whole mansion: doors send a little of themselves into it
   { const n = Math.round(ac.sampleRate * (phone ? .6 : 1.1)), b = ac.createBuffer(phone ? 1 : 2, n, ac.sampleRate); for (let c = 0; c < b.numberOfChannels; c++) { const q = b.getChannelData(c); let l = 0; for (let i = 0; i < n; i++) { const k = i / n; l += ((R() * 2 - 1) - l) * (.55 - .4 * k); q[i] = l * (1 - k) ** 3.2 * (i < 300 ? i / 300 : 1); } } const cv = ac.createConvolver(); cv.buffer = b; echo = ac.createGain(); echo.gain.value = .9; echo.connect(cv); cv.connect(fx); }
   load().then(open); return ac;
 }

@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { register, scanMat } from './materials.js';
-import { scene, gfx, vLight, camera } from './gfx.js';
+import { scene, gfx, vLight } from './gfx.js';
 import { addWater } from './water.js';
 import { CAPE, onCape, capeY, capeOk, roadD } from './cape.js';
 import { chunks } from './house.js';
@@ -28,7 +28,6 @@ export const groundY = (x, z) => { if (x > X1 && z > CAPE.z0) return onCape(x, z
 
 /* ---- green mask used for grass blades and the minimap ---- */
 const MS = 2, MX = -390, MZ = 12, MW = 740 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
-export const isGrass = (x, z) => { const i = Math.floor((x - MX) * MS), j = Math.floor((z - MZ) * MS); return i >= 0 && j >= 0 && i < MW && j < MH ? mask[j * MW + i] === 1 : true; };
 export const paint = (x0, z0, x1, z1, v = 0) => { for (let j = Math.max(0, Math.floor((z0 - MZ) * MS)); j < Math.min(MH, Math.ceil((z1 - MZ) * MS)); j++) for (let i = Math.max(0, Math.floor((x0 - MX) * MS)); i < Math.min(MW, Math.ceil((x1 - MX) * MS)); i++) mask[j * MW + i] = v; };
 const disc = (x, z, r) => { for (let a = -r; a <= r; a += .5) for (let b = -r; b <= r; b += .5) if (a * a + b * b < r * r) paint(x + a, z + b, x + a + .5, z + b + .5); };
 const green = (x, z) => { const i = Math.floor((x - MX) * MS), j = Math.floor((z - MZ) * MS); return i >= 0 && j >= 0 && i < MW && j < MH && mask[j * MW + i]; };

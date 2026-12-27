@@ -2,7 +2,6 @@
 // The scan's skin stops in a ragged edge behind the jaw (long hair used to cover it). One smooth surface takes over there:
 // it starts exactly on the scanned cheek, follows a skull and neck shape, and runs down inside the collar.
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { register } from './materials.js';
 import { sampler, nearest, skinned } from './skin.js';
 

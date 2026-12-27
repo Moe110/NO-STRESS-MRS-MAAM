@@ -1,12 +1,12 @@
 // The headland: cliffs, the coast highway with guard rails, two lookouts, a lighthouse to climb and a coffee truck with the best view in town.
 import * as T from 'three';
-import { gfx, vLight } from './gfx.js';
+import { vLight } from './gfx.js';
 import { sky } from './sky.js';
 import { scatter, instance } from './assets.js';
 import { QUAL } from './materials.js';
 import { decks } from './city.js';
 import { CAPE, ROAD, VIEW, capeMesh, capeY, capeOk, roadD } from './cape.js';
-import { Bag, mat, glow, glassM, PI, R, pick } from './kit.js';
+import { Bag, mat, glow, PI, R, pick } from './kit.js';
 
 export function makeCoast(G, town) {
   const { P, me, say } = G, beep = (...a) => G.beep(...a), { M, zone, item, wall, night, sign, truck, menu, ticks, PLACES, areas } = town, C = G.city.mats, land = zone('headland', 285, 300, 620), road = zone('highway', 280, 300, 330), low = (x, z) => capeY(x, z);

@@ -2,11 +2,11 @@
 // clips (idle / walk / run / sit) -> blend tree -> pose layers (swim, dance, hold) -> breathing -> foot IK -> look-at -> eyes + face
 import * as T from 'three';
 import { A } from './assets.js';
-import { register, scanTex, U } from './materials.js';
+import { register, scanTex } from './materials.js';
 import { addMover } from './gfx.js';
 import { makeHair } from './hair.js';
 import { makeClothes } from './clothes.js';
-import { rotW, ik2, Spring, Spring1, clamp, damp, wrap } from './rig.js';
+import { rotW, ik2, Spring, clamp, damp, wrap } from './rig.js';
 
 const R = Math.random, X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0);
 const v0 = new T.Vector3(), v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), side = new T.Vector3(), fwd = new T.Vector3(), q0 = new T.Quaternion();
@@ -31,7 +31,7 @@ export const POSES = {
   star: { n: 'Star jump', L: [.62, 1.62, .02], R: [-.62, 1.62, .02], s: 0, wide: .3, e: 'joy' }, stretch: { n: 'Big stretch', L: [.06, 1.93, .02], R: [-.06, 1.93, .02], s: .9, lean: .1, e: 'sleepy' }, tree: { n: 'Yoga tree', L: [.03, 1.86, .06], R: [-.03, 1.86, .06], s: 1.1, f: [.02, .62, .1], e: 'rest' },
   disco: { n: 'Disco', R: [-.5, 1.78, .16], L: [.19, 1.0, .06], s: .9, lean: -.09, e: 'joy' }, shy: { n: 'Shy', L: [.05, .92, .2], R: [-.03, .92, .21], s: .3, tilt: .16, lean: .03, e: 'smile' },
   perch: { L: [.34, 1.2, .3], s: .3, tilt: -.06, e: 'joy' }, sneeze: { R: [-.03, 1.5, .17], L: [.05, 1.47, .16], el: [.7, -.8, 0], head: 1, lean: .34 }, listen: { R: [-.17, 1.61, .07], el: [1, -.3, -.2], hR: [.4, .85, -.1, .6, 0, .8], lean: .24, tilt: .2, head: 1 }, whoops: { L: [.6, 1.42, .22], R: [-.5, 1.2, .38], s: .3, lean: .42, tilt: .12, wide: .1 }, whoops2: { L: [.46, 1.16, .4], R: [-.62, 1.5, .1], s: .3, lean: .34, tilt: -.16, wide: .12 },
-  five: { R: [-.12, .72, .42], s: .2, lean: 0 }, throw: { R: [-.28, 1.72, .34], s: .4 }, sip: { R: [-.08, 1.43, .2], el: [.6, -.8, 0], hR: [-.8, .3, -.3, 0, 1, 0], head: 1 }, bite: { R: [-.075, 1.46, .2], el: [.6, -.8, 0], hR: [-.7, .5, -.3, 0, 1, 0], head: 1, tilt: -.03 }, reach: { R: [-.13, 1.22, .44], el: [.5, -1, 0], head: 1, lean: .02 }, scoot: { L: [.2, .92, .34], R: [-.2, .92, .34], el: [.8, -1, -.2], lean: .0 }, hold: { L: [.2, 1.02, .4], R: [-.2, 1.02, .4], el: [.7, -1, 0], e: 'focus' }, fish: { L: [.06, 1.02, .34], R: [-.1, 1.12, .4], el: [.7, -1, 0], e: 'focus' }, // used by the game itself
+  laugh: { L: [.04, 1.08, .2], R: [-.05, 1.43, .2], head: 1, el: [.8, -.8, .1], hR: [.5, .7, -.5, 0, 0, 1], shake: 1, e: 'joy' }, five: { R: [-.12, .72, .42], s: .2, lean: 0 }, throw: { R: [-.28, 1.72, .34], s: .4 }, sip: { R: [-.08, 1.43, .2], el: [.6, -.8, 0], hR: [-.8, .3, -.3, 0, 1, 0], head: 1 }, bite: { R: [-.075, 1.46, .2], el: [.6, -.8, 0], hR: [-.7, .5, -.3, 0, 1, 0], head: 1, tilt: -.03 }, reach: { R: [-.13, 1.22, .44], el: [.5, -1, 0], head: 1, lean: .02 }, scoot: { L: [.2, .92, .34], R: [-.2, .92, .34], el: [.8, -1, -.2], lean: .0 }, hold: { L: [.2, 1.02, .4], R: [-.2, 1.02, .4], el: [.7, -1, 0], e: 'focus' }, fish: { L: [.06, 1.02, .34], R: [-.1, 1.12, .4], el: [.7, -1, 0], e: 'focus' }, // used by the game itself
 };
 
 const NONE = {};
@@ -61,7 +61,7 @@ export function hero(groundY) {
   /* ---- hairstyles, each its own node: see hair.js ---- */
   const HP = v1.setFromMatrixPosition(B.Head.matrixWorld).clone(), wig = makeHair(root, B, meshes, u), closet = makeClothes(meshes.body, B, u, wig);
   const mv = addMover(g); const spA = new Spring(70, 7, .06), spB = new Spring(34, 4.2, .15), hand = new T.Group(); g.add(hand);
-  let vel = 0, phase = 0, wSit = 0, wSwim = 0, wDance = 0, wHold = 0, pelvis = 0, breath = 0, exert = 0, blink = 1.5, blinkT = 0, sacT = 0, sx = 0, sy = 0, yawH = 0, pitH = 0, talk = 0, vis = null, visT = 0, expr = 'rest', exprT = 0, wet = 0, hitch = 0, stroke = 0; const lift = [0, 0], tgt = new T.Vector3(); let wJump = 0, crouch = 0, crV = 0, wTuck = 0, wLounge = 0, pTilt = 0, pLean = 0, pWide = 0, pFoot = 0, pBounce = 0; const arm = { L: { w: 0, t: new T.Vector3(.3, 1, .1), s: 0 }, R: { w: 0, t: new T.Vector3(-.3, 1, .1), s: 0 } }, foot = new T.Vector3(), skin = { top: new T.Color(1, 1, 1), bot: new T.Color(1, 1, 1), shoe: new T.Color(1, 1, 1) }; const curl = ['L', 'R'].map(k => [2, 3, 4].flatMap(n => ['', '1', '2'].map(j => B[k + '_Finger' + n + j])).filter(Boolean));
+  let vel = 0, phase = 0, wSit = 0, wSwim = 0, wDance = 0, wHold = 0, pelvis = 0, breath = 0, exert = 0, blink = 1.5, blinkT = 0, sacT = 0, sx = 0, sy = 0, yawH = 0, pitH = 0, talk = 0, vis = null, visT = 0, expr = 'rest', exprT = 0, wet = 0, hitch = 0, stroke = 0; const lift = [0, 0], tgt = new T.Vector3(); let wJump = 0, crouch = 0, crV = 0, wTuck = 0, wLounge = 0, pTilt = 0, pLean = 0, pWide = 0, pFoot = 0, pBounce = 0, pShake = 0; const arm = { L: { w: 0, t: new T.Vector3(.3, 1, .1), s: 0 }, R: { w: 0, t: new T.Vector3(-.3, 1, .1), s: 0 } }, foot = new T.Vector3(), skin = { top: new T.Color(1, 1, 1), bot: new T.Color(1, 1, 1), shoe: new T.Color(1, 1, 1) }; const curl = ['L', 'R'].map(k => [2, 3, 4].flatMap(n => ['', '1', '2'].map(j => B[k + '_Finger' + n + j])).filter(Boolean));
   const sideOf = () => { side.set(1, 0, 0).transformDirection(g.matrixWorld); fwd.set(0, 0, 1).transformDirection(g.matrixWorld); };
   // signed angle that turns a onto b around the axis n
   const pole = new T.Vector3(), pa = new T.Vector3(), pb = new T.Vector3(), ax = new T.Vector3(), twist = (a, b, n) => { pa.copy(a).addScaledVector(n, -a.dot(n)).normalize(); pb.copy(b).addScaledVector(n, -b.dot(n)).normalize(); return Math.atan2(ax.crossVectors(pa, pb).dot(n), pa.dot(pb)); };
@@ -101,7 +101,8 @@ export function hero(groundY) {
       if (wHold > .01) { rotW(B.R_UpperArm, v3.copy(side), -.45 * wHold); rotW(B.R_Forearm, v3.copy(side), -1.05 * wHold); }
       /* poses: arms reach their targets by inverse kinematics, the swivel turns the elbows out */
       { const p = POSES[api.pose] || NONE, on = api.pose && !api.swim ? 1 : 0, kp = damp(dt, 6), wv = p.wave ? Math.sin(t * 9) * .07 : 0; pTilt += ((p.tilt || 0) * on - pTilt) * kp; pLean += ((p.lean || 0) * on - pLean) * kp; pWide += ((p.wide || 0) * on - pWide) * kp; pFoot += ((p.f ? on : 0) - pFoot) * kp; pBounce += ((p.bounce ? on : 0) - pBounce) * kp;
-        if (Math.abs(pLean) > .001) { rotW(B.Spine, v3.copy(fwd), pLean); rotW(B.Spine1, v3.copy(fwd), pLean); } if (Math.abs(pTilt) > .001) rotW(B.Head, v3.copy(fwd), pTilt); if (pBounce > .01) body.position.y += Math.abs(Math.sin(t * 6)) * .02 * pBounce;
+        if (Math.abs(pLean) > .001) { rotW(B.Spine, v3.copy(fwd), pLean); rotW(B.Spine1, v3.copy(fwd), pLean); } if (Math.abs(pTilt) > .001) rotW(B.Head, v3.copy(fwd), pTilt); pShake += ((p.shake ? on : 0) - pShake) * kp; if (pShake > .01) { const s = Math.sin(t * 20), b = Math.max(0, Math.sin(t * 2.3 + 1)); rotW(B.Spine, side, (.1 + .22 * b + s * .02) * pShake); rotW(B.Spine2 || B.Spine1, side, s * .028 * pShake); rotW(B.Neck, side, (.05 - .3 * (1 - b) + s * .02) * pShake); }
+        if (pBounce > .01) body.position.y += Math.abs(Math.sin(t * 6)) * .02 * pBounce;
         for (const k of ['L', 'R']) { const a = arm[k], g0 = on && p[k], u0 = B[k + '_UpperArm'], f0 = B[k + '_Forearm'], h0 = B[k + '_Hand']; a.w += ((g0 ? 1 : 0) - a.w) * kp; if (g0) { a.p = p; tgt.set(g0[0] + (k === 'R' ? wv : 0), g0[1] + br * .5 + (p.head ? at('Head', v0).y - g.position.y - HP.y : 0), g0[2]); if (a.w < .1) a.t.copy(tgt); else a.t.lerp(tgt, damp(dt, 9)); a.s += ((p.s || 0) - a.s) * kp; } if (a.w < .01) continue; v2.copy(a.t); g.localToWorld(v2); v1.setFromMatrixPosition(h0.matrixWorld).lerp(v2, a.w); ik2(u0, f0, h0, v1, fwd); v2.setFromMatrixPosition(u0.matrixWorld); v1.sub(v2).normalize(); const m = k === 'L' ? 1 : -1; const pp = a.p; if (!pp.el) { rotW(u0, v1, -a.s * a.w * m); continue; }
           v0.setFromMatrixPosition(f0.matrixWorld).sub(v2); rotW(u0, v1, twist(v0, pole.set(pp.el[0] * m, pp.el[1], pp.el[2]).transformDirection(g.matrixWorld), v1) * a.w); const H = pp['h' + k]; if (H) { const w = clamp(a.w * 1.6 - .6, 0, 1); for (const half of [.5, 1]) aimHand(k, m, H, half * w, half < 1); } }
         if (pWide > .01) { rotW(B.L_Thigh, v3.copy(fwd), pWide); rotW(B.R_Thigh, v3.copy(fwd), -pWide); body.position.y -= pWide * .12; }

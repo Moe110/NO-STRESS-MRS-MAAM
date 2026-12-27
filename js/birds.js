@@ -7,7 +7,6 @@ import { F1, F2 } from './mansion.js';
 import { sky } from './sky.js';
 import { sfx } from './audio.js';
 import { drops, love } from './puffs.js';
-import { bubble } from './bubbles.js';
 
 const R = Math.random, pick = a => a[Math.floor(R() * a.length)], V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // colours: back, belly, head, face, beak, wing at the shoulder, wing in the middle, wing tip, tail

@@ -7,7 +7,7 @@ import { gate } from './nav.js';
 import { DRINKS } from './cafe.js';
 import { ui, tile } from './ui.js';
 import { ic } from './icons.js';
-import { save, keep } from './save.js';
+import { save } from './save.js';
 import { sky } from './sky.js';
 import { beep, chime } from './audio.js';
 

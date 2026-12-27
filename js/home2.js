@@ -1,15 +1,13 @@
 // Things to do in the mansion: the lift, fires and lamps, the kitchen, music, bath, vanity, closet, terrace pool and the aquarium wall.
 import * as T from 'three';
 import { sfx } from './audio.js';
-import { gfx, vLight } from './gfx.js';
-import { sky } from './sky.js';
+import { vLight } from './gfx.js';
 import { save, keep } from './save.js';
 import { ui, tile, price } from './ui.js';
 import { ic } from './icons.js';
-import { F1, F2, M2, ROOMS2, roomAt2 } from './mansion.js';
-import { Bag, mat, tx, glow, glassM, plant, PI, R, pick } from './kit.js';
+import { F1, F2, M2, roomAt2 } from './mansion.js';
+import { Bag, mat, tx, glow, glassM, PI, R, pick } from './kit.js';
 import { FISH, fishOf, school } from './fish.js';
-import { roomProps } from './house.js';
 
 export function home2(G) {
   const { P, me, items, say, sitOn } = G, beep = (...a) => G.beep(...a), add = o => { o.r ??= 1.8; items.push(o); return o; }, dusk = document.getElementById('dusk');

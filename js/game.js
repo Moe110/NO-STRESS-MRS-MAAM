@@ -1,22 +1,22 @@
 // The game itself: the mansion, pets, mini-games and driving. Ported from original.html onto the new renderer.
 import { THREE, POOL, U as MU, QUAL } from './materials.js';
-import { scene, camera, renderer, gfx, vLight, resize, FX } from './gfx.js';
-import { scatter, defineKinds, cull } from './assets.js';
+import { scene, camera, renderer, gfx, resize, FX } from './gfx.js';
+import { defineKinds, cull } from './assets.js';
 import { heroCar } from './suv.js';
-import { hero, LOOKS } from './avatar.js';
+import { hero } from './avatar.js';
 import { surf, uvBox, place, finish, updateRoom, cullChunks, tiny } from './house.js';
 import { makeWorld, H as STEP } from './physics.js';
 import { pet } from './pets.js';
 import { ic } from './icons.js';
 import { buildCity, outdoors, RXs, RZs, LIM, groundY, SEED, seaside, onCape, capeOk, deckAt, solids } from './city.js';
-import { addWater, splash } from './water.js';
+import { splash } from './water.js';
 import { makeTraffic } from './traffic.js';
 import { sky, listeners } from './sky.js';
 import { save, keep } from './save.js';
 import { vehicle } from './vehicle.js';
 import { life } from './life.js';
-import { ctx, beep, noise, chime, coin, sfx, horn, engine, rain as rainSound, radio, hush, setVolume } from './audio.js';
-import { buildMansion, floorAt, ROOMS2, edge2, cols, showMansion, roomAt2, NAMES2, F1, F2, M2 } from './mansion.js';
+import { ctx, beep, noise, sfx, horn, engine, rain as rainSound, radio, hush } from './audio.js';
+import { buildMansion, floorAt, ROOMS2, edge2, cols, showMansion, roomAt2, NAMES2, F1, F2 } from './mansion.js';
 import { view, fitFov, watchSize } from './screen.js';
 import { inPool as inPool0, bed, swell, burst, ripplePool, wetSpot, drip, addFloat, removeFloat, swimmer, floats } from './pool.js';
 
@@ -266,17 +266,17 @@ window.snakeGame=function(){cancelAnimationFrame(gloop);gc.style.display='block'
   gloop=requestAnimationFrame(step)};
  gloop=requestAnimationFrame(step)};
 /* driving controls */
-const DR=window.DR={g:0,b:0,s:0,h:0,cock:false},whl=document.getElementById('wheel');let wdg=0,drag=false,a0=0,w0=0;
+const DR=window.DR={g:0,b:0,s:0,h:0,cock:false},whl=document.getElementById('wheel');let wdg=0,drag=null,a0=0,w0=0;
 const ang=e=>{const r=whl.getBoundingClientRect();return Math.atan2(e.clientY-(r.top+r.height/2),e.clientX-(r.left+r.width/2))*180/Math.PI};
-whl.addEventListener('pointerdown',e=>{drag=true;a0=ang(e);w0=wdg;whl.setPointerCapture(e.pointerId);e.preventDefault()});
-whl.addEventListener('pointermove',e=>{if(!drag)return;let d=ang(e)-a0;if(d>180)d-=360;if(d<-180)d+=360;wdg=clamp(w0+d,-120,120)});
-['pointerup','pointercancel'].forEach(ev=>whl.addEventListener(ev,()=>{drag=false}));
+whl.addEventListener('pointerdown',e=>{if(drag!==null)return;drag=e.pointerId;a0=ang(e);w0=wdg;whl.setPointerCapture(e.pointerId);e.preventDefault()});
+whl.addEventListener('pointermove',e=>{if(e.pointerId!==drag)return;let d=ang(e)-a0;if(d>180)d-=360;if(d<-180)d+=360;wdg=clamp(w0+d,-120,120)});
+['pointerup','pointercancel','lostpointercapture'].forEach(ev=>whl.addEventListener(ev,e=>{if(e.pointerId===drag)drag=null}));
 [['pGas','g'],['pBrake','b'],['pHand','h']].forEach(a=>{const b=document.getElementById(a[0]);b.addEventListener('pointerdown',e=>{e.preventDefault();DR[a[1]]=1});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>{DR[a[1]]=0}))});
 document.getElementById('bView').onclick=()=>{DR.cock=!DR.cock};document.getElementById('bRadio').onclick=()=>{ctx();if(radio.on)radio.next();else radio.play();say('now playing: '+radio.name)};
 document.getElementById('bSigL').onclick=()=>{pcar.sig=pcar.sig===1?0:1;pcar.sigT=0};document.getElementById('bSigR').onclick=()=>{pcar.sig=pcar.sig===-1?0:-1;pcar.sigT=0};document.getElementById('bLamp').onclick=()=>{pcar.lamps=!(pcar.lamps??gfx.dark)};document.getElementById('bRoof').onclick=()=>toggleRoof();
 {const j=document.getElementById('bJump');j.addEventListener('pointerdown',e=>{e.preventDefault();jumpBuf=.16})}
-addEventListener('keydown',e=>{if(driving&&e.key.toLowerCase()==='v')DR.cock=!DR.cock});
-anim.push((t,dt)=>{document.body.classList.toggle('drv',driving);if(!drag)wdg*=Math.max(0,1-7*dt);DR.s=-wdg/90;whl.style.transform='rotate('+wdg+'deg)';if(!driving){DR.g=0;DR.b=0}});
+addEventListener('keydown',e=>{if(driving&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&keyOf(e)==='v')DR.cock=!DR.cock});
+anim.push((t,dt)=>{document.body.classList.toggle('drv',driving);if(!driving)drag=null;if(drag===null)wdg*=Math.max(0,1-7*dt);DR.s=-wdg/90;whl.style.transform='rotate('+wdg+'deg)';if(!driving)DR.g=DR.b=DR.h=0});
 /* minimap */
 const mc=document.getElementById('mini'),mg=mc.getContext('2d');
 anim.push(()=>{const px=driving?pcar.x:P.x,pz=driving?pcar.z:P.z,s=.8,W=mc.width,H=mc.height;mg.fillStyle=px>330?'#3f8fb0':'#46703a';mg.fillRect(0,0,W,H);mg.drawImage(city.map,(city.mapX-px)*s+W/2,(city.mapZ-pz)*s+H/2,city.map.width*s,city.map.height*s);mg.fillStyle='#d9d2c5';mg.fillRect((-46-px)*s+W/2,(-7-pz)*s+H/2,92*s,21*s);mg.fillStyle='#d9534a';mg.beginPath();mg.arc((pcar.x-px)*s+W/2,(pcar.z-pz)*s+H/2,7,0,7);mg.fill();mg.fillStyle='#fff';mg.beginPath();mg.arc(W/2,H/2,7,0,7);mg.fill();mg.strokeStyle='rgba(20,17,15,.7)';mg.lineWidth=2.5;mg.stroke();hooks.mini?.(mg,x=>(x-px)*s+W/2,z=>(z-pz)*s+H/2,W)});
@@ -285,14 +285,18 @@ Object.defineProperties(G,{keys:{get:()=>keys},driving:{get:()=>driving},held:{g
 Object.assign(G,{beep,noise,screen,toggleMusic,scene,THREE,openGame,closeGame,burst,splash,gc,mini:gkey=>{gKeyHook=gkey},P,me,items,colliders,pets,dog,cat,bunny,shell,hamster,kiwi,parrot,pcar,pc,phys,traffic,city,carItem,anim,joy:()=>joy,say,cap,seg,box,ball,lathe,plane,table,solid,M,FAB,WOOD,STONE,CARPET,surf,rgeo,tex,mkPick,take,drop,sitOn,stand,blocked:(x,z,p,y)=>blocked(x,z,p,y??(isUp()?P.y:0)),groundAt,setHour,setRain,setLamp,setNight,enterCar,exitCar,segH,TOUCH,NAMES,NAME,world,freeCol:c=>world.remove(c),edge:(...a)=>edge(...a),st,outdoors,sc5,release(it){if(held===it){held=null;it.held=false;hud()}},stopClimb(){climb=null}});
 buildMansion(city.mats);setCarCol();bld.push({x1:-22.4,x2:22.4,z1:-13.4,z2:5.6,h:12},{x1:-46.4,x2:46.4,z1:-7,z2:14.2,h:3.6});life(G);const HS=finish(statics);sky.lamps=1;setHour(save.hour??10);setRain(save.rain);setTimeout(()=>say('welcome home, '+NAME+'. walk around, meet the pets and make yourself comfortable'),900);
 /* ---------- input & loop ---------- */
+/* the letter on the key as an English keyboard has it, so an Arabic, Greek or Cyrillic layout plays the same */
+function keyOf(e){const k=(e.key||'').toLowerCase();return k.length===1&&k>'\u007f'&&/^Key[A-Z]$/.test(e.code)?e.code[3].toLowerCase():k}
 const qGoal=new THREE.Quaternion(),UP=new THREE.Vector3(0,1,0),eyeP=new THREE.Vector3(),lookP=new THREE.Vector3();
 // what catches her eye: the closest pet, else whatever she could use right now
 function lookFor(){let b=null,bd=3;for(const p of pets){const d=Math.hypot(p.g.position.x-P.x,p.g.position.z-P.z);if(d<bd){bd=d;b=p}}if(b)return lookP.set(b.g.position.x,b.g.position.y+(b.kind==='dog'?.6:.2),b.g.position.z);if(near&&!near.p&&bd>1&&!sitting){const q=ipos(near);return lookP.set(q.x,(q.y||0)+.95,q.z)}return null}
 const joy={x:0,y:0};let idleT=0;let runT=0,wake=0;const keys={w:0,a:0,s:0,d:0,shift:0,' ':0},map={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d'};
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();if(hooks.key?.(k,e)){e.preventDefault();return}if(k==='escape'&&gp.classList.contains('open')){toggleGfx();return}if(k==='g'&&!gameOpen){toggleGfx();return}if(gameOpen){if(k==='escape')closeGame();else if(gKeyHook)gKeyHook(k,1);e.preventDefault();return}if(k==='q'){drop();return}if(k===' '&&!driving){if(!e.repeat)jumpBuf=.16;e.preventDefault();return}if(k==='e'||k==='enter'){if(!e.repeat)doAct();e.preventDefault();return}if(k==='f'){if(!e.repeat)doAct2();return}if(driving&&!e.repeat){if(k==='z')return void(pcar.sig=pcar.sig===1?0:1,pcar.sigT=0);if(k==='x')return void(pcar.sig=pcar.sig===-1?0:-1,pcar.sigT=0);if(k==='l')return void(pcar.lamps=!(pcar.lamps??gfx.dark));if(k==='c')return toggleRoof()}if(k==='r'&&!e.repeat&&!panelOpen()){ctx();radio.play();return}if(k===' ')e.preventDefault();const m=map[k]||k;if(m in keys)keys[m]=1});
-addEventListener('keyup',e=>{const k=e.key.toLowerCase(),m=map[k]||k;if(gameOpen&&gKeyHook)gKeyHook(k,0);if(m in keys)keys[m]=0});
+// a slider or a tick box keeps only the keys it needs itself; shortcuts of the browser (Ctrl, Cmd, Alt) are never game keys
+const typing=e=>{const i=e.target;if(i.tagName!=='INPUT')return i.tagName==='TEXTAREA'||i.isContentEditable;return i.type==='checkbox'?e.key===' '||e.key==='Tab':i.type==='range'?/^(Arrow|Home|End|Page|Tab)/.test(e.key):true};
+addEventListener('keydown',e=>{if(typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;const k=keyOf(e);if(hooks.key?.(k,e)){e.preventDefault();return}if(k==='escape'&&gp.classList.contains('open')){toggleGfx();return}if(k==='g'&&!gameOpen){toggleGfx();return}if(gameOpen){if(k==='escape')closeGame();else if(gKeyHook)gKeyHook(k,1);e.preventDefault();return}if(k==='q'){drop();return}if(k===' '&&!driving){if(!e.repeat)jumpBuf=.16;e.preventDefault();return}if(k==='e'||k==='enter'){if(!e.repeat)doAct();e.preventDefault();return}if(k==='f'){if(!e.repeat)doAct2();return}if(driving&&!e.repeat){if(k==='z')return void(pcar.sig=pcar.sig===1?0:1,pcar.sigT=0);if(k==='x')return void(pcar.sig=pcar.sig===-1?0:-1,pcar.sigT=0);if(k==='l')return void(pcar.lamps=!(pcar.lamps??gfx.dark));if(k==='c')return toggleRoof()}if(k==='r'&&!e.repeat&&!panelOpen()){ctx();radio.play();return}if(k===' ')e.preventDefault();const m=map[k]||k;if(m in keys)keys[m]=1});
+addEventListener('keyup',e=>{if(e.key==='Meta')letGo();/* a Mac reports no key up while Cmd is held */const k=keyOf(e),m=map[k]||k;if(gameOpen&&gKeyHook)gKeyHook(k,0);if(m in keys)keys[m]=0});
 // a key let go while another window is in front is never reported, so let go of everything when the page loses focus
-const letGo=()=>{for(const k in keys)keys[k]=0};addEventListener('blur',letGo);document.addEventListener('visibilitychange',()=>{if(document.hidden)letGo()});
+const letGo=()=>{for(const k in keys)keys[k]=0;Object.assign(window.DR,{g:0,b:0,h:0})};addEventListener('blur',letGo);document.addEventListener('visibilitychange',()=>{if(document.hidden)letGo()});
 document.querySelectorAll('.pad button').forEach(b=>{const k=b.dataset.k;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=1});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=0))});
 resize();watchSize(resize);
 const clock=new THREE.Clock();camera.position.set(P.x,F1+2.4,P.z+1.4);
@@ -348,7 +352,7 @@ gp.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.id==='b
  // sideways, the stick comes to wherever the left thumb lands and goes home when it lifts
  thumb=e=>{if(id!==null||e.pointerType!=='touch'||!view.wide||driving||gameOpen||sitting&&G.script||G.lock||e.clientX>innerWidth*.36||e.clientY<innerHeight*.34||getComputedStyle(s).display==='none'||getComputedStyle(box).display==='none')return false;document.body.classList.remove('kb');const r=box.getBoundingClientRect(),h=r.width/2,x=clamp(e.clientX,h+6,innerWidth*.4),y=clamp(e.clientY,h+6,innerHeight-h-6);box.style.transform=`translate(${x-r.left-h}px,${y-r.top-h}px)`;grab(e);return true};s.addEventListener('pointermove',e=>{if(e.pointerId===id)mv(e)});for(const n of['pointerup','pointercancel','lostpointercapture'])s.addEventListener(n,()=>{id=null;joy.x=joy.y=0;k.style.transform='';box.style.transform='';s.classList.remove('held')})}
 // the stick steps aside while a keyboard is in use and returns on touch
-addEventListener('keydown',e=>{if(/^(w|a|s|d|arrow.*)$/i.test(e.key))document.body.classList.add('kb')});addEventListener('pointerdown',e=>{if(e.pointerType==='touch')document.body.classList.remove('kb')});
+addEventListener('keydown',e=>{if(/^(w|a|s|d|arrow.*)$/.test(keyOf(e)))document.body.classList.add('kb')});addEventListener('pointerdown',e=>{if(e.pointerType==='touch')document.body.classList.remove('kb')});
 document.querySelectorAll('i[data-i]').forEach(e=>{e.outerHTML=ic(e.dataset.i)});
 window.__game={step(dx,dz,sec){if((dx||dz)&&sitting&&!G.script)stand();blocked(P.x,P.z);const m=Math.min(1,Math.hypot(dx,dz)),y=camYaw,l=moveYaw;camYaw=moveYaw=0;for(let i=sec/STEP|0;i--;)walk(STEP,G.lock||driving,dx,dz,m,1);camYaw=y;moveYaw=l;put(sim,P);put(prv,P);put(seen,P)},traffic,phys,sky,save,radio,setHour,setRain,pc,sitOn,stand,jumpIn,laps,floats,world,edge,get sitting(){return sitting},statics,MU,G,hooks,P,pcar,gfx,FX,camera,renderer,scene,city,keys,items,HS,setNight,me,pets,kiwi,enterCar,exitCar,view:(y,p)=>{camYaw=y;camPitch=p;orbit=99},get driving(){return driving}};
 
@@ -356,9 +360,11 @@ window.__game={step(dx,dz,sec){if((dx||dz)&&sitting&&!G.script)stand();blocked(P
 let hidTown=false;const vdir=new THREE.Vector3();function visibility(t){const up=!driving&&isUp(),ur=up&&roomAt2(P.x,P.y,P.z);showMansion(driving?pcar.x:P.x,driving?0:P.y,driving?Math.max(pcar.z,15):P.z);gfx.up=up;gfx.lvl=up?true:undefined;camera.getWorldDirection(vdir);const hide=!!ur&&vdir.z<-.35,px=camera.position.x*.5+(driving?pcar.x:P.x)*.5,pz=camera.position.z*.5+(driving?pcar.z:P.z)*.5; // indoors, facing away from the street windows
  if(hide!==hidTown){hidTown=hide;for(const o of outdoors)if(hide){o.userData.was=o.visible;o.visible=false}else o.visible=o.userData.was!==false}cullChunks(px,pz,(QUAL.low?110:180)*gfx.far,!hide);if(!gfx.warming)tiny(scene,camera,QUAL.low,driving||!isUp()&&P.z>20);
  if(!hide){cull(camera,px,pz,(ur?.55:1)*(QUAL.low?.55:1)*gfx.far,t);city.mow(P.x,P.z)}}
+// phones may take the graphics memory back while the game is in the background: save, and start afresh once it is returned
+cv0.addEventListener('webglcontextlost',e=>{e.preventDefault();keep(true)});cv0.addEventListener('webglcontextrestored',()=>location.reload());
 // the loop stops while the tab is hidden; time steps are clamped so nothing jumps when it comes back
 {const c=save.car;pc.setPaint(c.col,c.fin,c.fade);pc.setRims(c.rim,c.rimCol);pc.setTint(c.tint);pc.setRoof(c.open)}
-let paused=false,simT=0,lastF=0;const pause=()=>{const p=document.hidden||view.waiting;if(p===paused)return;paused=p;hush(paused);if(paused){for(const k in keys)keys[k]=0;pointers.clear();dragging=null;keep(true)}else{clock.getDelta();lastF=0;requestAnimationFrame(frame)}};document.addEventListener('visibilitychange',pause);view.onRotate.push(pause);
+let paused=false,simT=0,lastF=0,raf=0;/* the frame that is waiting: a hidden tab keeps it, so coming back must replace it, not add a second loop */const pause=()=>{const p=document.hidden||view.waiting;if(p===paused)return;paused=p;hush(paused);if(paused){letGo();pointers.clear();dragging=null;keep(true)}else{clock.getDelta();lastF=0;cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}};document.addEventListener('visibilitychange',pause);view.onRotate.push(pause);
 // where she is between two physics steps: the simulation runs at 120 steps a second, the picture shows the exact moment in between
 const sim={x:0,y:0,z:0},prv={x:0,y:0,z:0},seen={x:NaN,y:0,z:0};let stepT=0,lockT=0;const put=(a,b)=>{a.x=b.x;a.y=b.y;a.z=b.z};
 let swimming=false;
@@ -383,11 +389,11 @@ function walk(dt,nm,dx,dz,mag,gait){
  // vertical motion: gravity, buoyancy and quadratic drag in the water, soft steps on land
  if(climb){climb.t+=dt/.95;const k=Math.min(1,climb.t),u=k<.6?k/.6:1,f=k<.45?0:(k-.45)/.55;P.y=climb.y+(B0-climb.y)*(u*u*(3-2*u));P.x=climb.x+(climb.tx-climb.x)*f;P.z=climb.z+(climb.tz-climb.z)*f;P.vy=0;if(k>=1){climb=null;P.y=B0}}
  else if(G.script){if(!G.script(dt))G.script=null}
- else if(!sitting){const gy=groundRay(P.x,P.z,P.y);coyote=!air&&P.y<=gy+.05&&sub<.35?.13:coyote-dt;jumpBuf-=dt;if(jumpBuf>0&&coyote>0&&!nm){jumpBuf=coyote=0;P.vy=3.35;air=true;dancing=0;me.jump=1;sfx('step_'+(G.surface?.()||'stone'),{v:.4,rate:1.15})}if(P.y<gy-.5)P.y=gy;if(P.vy>0||air||P.y>gy+.4||sub>.5){P.vy+=(-9.8+9.8*sub/.865)*dt;P.vy-=P.vy*(sub*(1.9+Math.abs(P.vy)*1.6)+.05)*dt;P.y+=P.vy*dt;if(P.y<=gy){if(air&&sub<.2){me.land=Math.min(1,-P.vy/4);G.landSound?.(me.land)}P.y=gy;P.vy=0;air=false}if(sub>.3)air=false}else{P.y+=(gy-P.y)*(1-Math.exp(-dt*16));P.vy=0}}else air=false;
+ else if(!sitting){const gy=groundRay(P.x,P.z,P.y);coyote=!air&&P.y<=gy+.05&&sub<.35?.13:coyote-dt;jumpBuf-=dt;if(jumpBuf>0&&coyote>0&&!nm){jumpBuf=coyote=0;P.vy=3.35;air=true;dancing=0;me.jump=1}if(P.y<gy-.5)P.y=gy;if(P.vy>0||air||P.y>gy+.4||sub>.5){P.vy+=(-9.8+9.8*sub/.865)*dt;P.vy-=P.vy*(sub*(1.9+Math.abs(P.vy)*1.6)+.05)*dt;P.y+=P.vy*dt;if(P.y<=gy){if(air&&sub<.2)me.land=Math.min(1,-P.vy/4);P.y=gy;P.vy=0;air=false}if(sub>.3)air=false}else{P.y+=(gy-P.y)*(1-Math.exp(-dt*16));P.vy=0}}else air=false;
  if(inP){const s2=clamp((wy-P.y)/1.62,0,1);if(wasSub<.02&&s2>=.02&&P.vy<-1.2){const w=clamp(-P.vy/3.4,.4,1.5);burst(P.x,P.z,w);noise(.55,.22*w);leapV=0;me.express('surprise',1.2)}wasSub=s2;if(s2>.15)me.soak(Math.min(1,s2*1.4));wake-=dt;if(wake<0&&s2>.03){wake=swim?.11:.16;if(P.v>.25||Math.abs(P.vy)>.25){ripplePool(P.x+Math.sin(P.h)*.4,P.z+Math.cos(P.h)*.4,-.02-.022*P.v,.24);if(swim&&P.v>.8&&R()<.5)for(let i=0;i<4;i++)drip(P.x-Math.sin(P.h)*.7+(R()-.5)*.3,B0+.12,P.z-Math.cos(P.h)*.7+(R()-.5)*.3)}else if(swim)ripplePool(P.x+(R()-.5)*.7,P.z+(R()-.5)*.7,-.012,.18)}}
  else{wasSub=0;if(me.wet>.03&&P.y>B0-.1&&P.y<B0+.2&&P.x>23&&Math.abs(P.z)<8){stepD+=P.v*dt;if(stepD>.6){stepD=0;stepS=-stepS;wetSpot(P.x+Math.cos(P.h)*.1*stepS,P.z-Math.sin(P.h)*.1*stepS,.15,Math.min(1,.35+me.wet))}if(me.wet>.75&&R()<dt*26)drip(P.x+(R()-.5)*.3,P.y+.5+R()*.7,P.z+(R()-.5)*.3)}}
  return moving}
-function frame(now=0){if(paused)return;requestAnimationFrame(frame);if(gfx.cap&&now-lastF<1000/gfx.cap-3)return;lastF=now;
+function frame(now=0){if(paused)return;raf=requestAnimationFrame(frame);if(gfx.cap&&now-lastF<1000/gfx.cap-3)return;lastF=now;
  const dt=clamp(clock.getDelta(),.001,.05),t=simT+=dt;glide(dt);sky.update(dt,save.set.freeze);rainSound(sky.over,!driving&&isUp()&&!!roomAt2(P.x,P.y,P.z));const rl=skyOf();if(rl!==segs.now){segs.now=rl;skySeg()}
  const nm=gameOpen||driving||G.lock;let dx=nm?0:keys.d-keys.a+joy.x,dz=nm?0:keys.s-keys.w+joy.y,mag=Math.min(1,Math.hypot(dx,dz)),steer=mag>.08;if(jog>0)jog-=dt;idleT+=dt;if(steer||driving||gameOpen||G.lock||pointers.size)idleT=0;if(P.x===seen.x&&P.y===seen.y&&P.z===seen.z)put(P,sim);if(steer){auto=null;jog=0;if(sitting&&!G.script)stand()}
  if(G.lock&&Math.hypot(joy.x,joy.y)>.35)hooks.free?.();if(G.lock&&!hooks.panelOpen?.()&&!G.busy&&(keys.w||keys.a||keys.s||keys.d||Math.hypot(joy.x,joy.y)>.35)){if((lockT+=dt)>1.2){G.lock=false;lockT=0}}else lockT=0;

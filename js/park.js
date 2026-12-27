@@ -1,9 +1,7 @@
 // Central Park with its glowing fountains, bandstand, swings, slide and duck pond, and the food truck yard with a drive-through lane and a carousel.
 import * as T from 'three';
-import { scene, gfx, vLight } from './gfx.js';
-import { sky } from './sky.js';
+import { vLight } from './gfx.js';
 import { scatter } from './assets.js';
-import { register } from './materials.js';
 import { addWater, splash } from './water.js';
 import { paint } from './city.js';
 import { FOODS } from './food.js';

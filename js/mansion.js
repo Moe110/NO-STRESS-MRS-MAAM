@@ -1,13 +1,12 @@
 // The mansion: a brick and limestone house on a solid stone base, with a terrace, a pool to swim in, two furnished floors and a sweeping staircase.
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, gfx, vLight } from './gfx.js';
-import { U, QUAL, POOL, scanMat, register } from './materials.js';
+import { POOL, scanMat, register } from './materials.js';
 import { inPool, bed } from './pool.js';
 import { place, roomProps } from './house.js';
 import { scatter } from './assets.js';
 import { paint, deckAt } from './city.js';
-import { Bag, mat, tx, glow, glassM, canvas, texM, slab, opening, pathShape, soft, picture, art, plant, tree, rail, shoe, bagShape, cushion, clamp, pick, hsl, PI, R } from './kit.js';
+import { Bag, mat, tx, glow, glassM, canvas, texM, slab, opening, pathShape, soft, picture, plant, tree, rail, shoe, bagShape, pick, PI, R } from './kit.js';
 
 export const F1 = 3.7, F2 = 7.7, C1 = 7.38, C2 = 11.1; const H1 = C1 - F1, H2 = C2 - F2, X = 22, ZB = -13, ZF = 5, ZM = -6.6;
 // name, x0, z0, x1, z1 with y0, y1 on the array

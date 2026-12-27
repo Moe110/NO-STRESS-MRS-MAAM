@@ -1,6 +1,6 @@
 // Time of day and weather: a moving sun, tinted sky dome, golden hour, stars, rain, and the light levels that follow from them.
 import * as T from 'three';
-import { scene, gfx, camera, renderer } from './gfx.js';
+import { scene, gfx, renderer } from './gfx.js';
 import { U, QUAL } from './materials.js';
 import { mansionLight } from './mansion.js';
 

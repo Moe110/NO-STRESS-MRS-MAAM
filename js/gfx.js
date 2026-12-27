@@ -221,7 +221,6 @@ export function addMover(root) {
   });
   gfx.movers.push(m); return m;
 }
-export function removeMover(m) { m.parts.forEach(q => { velScene.remove(q.p); q.mat.dispose(); }); gfx.movers.splice(gfx.movers.indexOf(m), 1); }
 const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const mp = new T.Vector3();
 function moversBefore() {

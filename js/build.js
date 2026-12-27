@@ -1,6 +1,6 @@
 // Furniture shop and build mode: buy, drag on a snapping grid, turn, store or sell. Everything is saved.
 import * as T from 'three';
-import { scene, camera, vLight, addMover } from './gfx.js';
+import { scene, camera, vLight } from './gfx.js';
 import { register } from './materials.js';
 import { propMesh, surf, uvBox } from './house.js';
 import { F1, F2, roomAt2 } from './mansion.js';

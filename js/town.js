@@ -9,7 +9,7 @@ import { ic } from './icons.js';
 import { decks, solids, groundY } from './city.js';
 import { A, PEOPLE, person, scatter } from './assets.js';
 import { register, QUAL } from './materials.js';
-import { Bag, mat, tx, glow, glassM, canvas, texM, label, slab, plant, tree, rail, garment, shoe, bagShape, cushion, picture, PI, R, pick, clamp } from './kit.js';
+import { Bag, mat, tx, glow, glassM, canvas, texM, label, plant, tree, rail, shoe, bagShape, cushion, picture, PI, R, pick } from './kit.js';
 import { FOODS } from './food.js';
 import { TOPS, BOTS, DRESSES, LAYERS, SHOES, EXTRAS, SHOP, pic, rivals } from './clothes.js';
 import { GAMES } from './games2.js';
@@ -185,7 +185,7 @@ export function makeTown(G) {
   G.shopAt = (x, z) => shops.find(s => x > s.x1 && x < s.x2 && z > s.z1 - .1 && z < s.z2 + .1) || null;
 
   /* ---- staff: real neighbours who work wherever she is ---- */
-  const staff = {}, crew = QUAL.low ? [1, 4, 0, 2, 1] : [5, 8, 6, 7] /* not her friends; phones only load those five */; let duty = null; const post = new T.Vector3();
+  const staff = {}, crew = QUAL.low ? [1, 5, 0, 2, 1] : [5, 8, 6, 7] /* not her friends; phones only load the first six */; let duty = null; const post = new T.Vector3();
   function keepers(dt) { let best = null, bd = 26; const px = G.driving ? G.pcar.x : P.x, pz = G.driving ? G.pcar.z : P.z; for (const s of shops) { const d = Math.hypot(px - s.x, pz - (s.z - s.sg * s.d / 2)); if (d < bd) { bd = d; best = s; } } if (best !== duty) { if (duty) for (const k in staff) staff[k].g.visible = false; duty = best; } if (!duty) return; const id = PEOPLE[crew[shops.indexOf(duty) % crew.length]]; if (!A[id]) return; const p = staff[id] ??= person(id); p.g.visible = !G.hidTown; const thru = duty === burger && G.driving, [x, z] = thru ? [-68.35, 57.6] : duty.L(...duty.keep); p.g.position.set(x, Y + (thru ? 0 : 0), z); p.g.rotation.y = thru ? -PI / 2 : duty.ry + Math.sin(gfx.t * .3) * .3; p.update(dt, 0, 1); }
 
   /* ---- every frame ---- */

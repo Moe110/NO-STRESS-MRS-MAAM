@@ -8,7 +8,6 @@ import { splash } from './water.js';
 import { FITS } from './pets.js';
 import { F1, F2, M2, col } from './mansion.js';
 import { ui, tile, price, esc } from './ui.js';
-import { ic } from './icons.js';
 import { save, keep } from './save.js';
 import { sky } from './sky.js';
 import { radio, beep, noise, chime } from './audio.js';

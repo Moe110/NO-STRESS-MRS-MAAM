@@ -13,7 +13,7 @@ export const A = {}, TEX = {};
 const SURF = ['velour_velvet', 'rough_linen', 'poly_wool_herringbone', 'painted_plaster_wall', 'curly_teddy_natural', 'long_white_tiles', 'marble_01', 'large_floor_tiles_02', 'laminate_floor_02', 'herringbone_parquet', 'decor'];
 const TOWN = ['aerial_grass_rock', 'asphalt_02', 'brick_wall_10', 'clay_roof_tiles_02', 'cobblestone_floor_04', 'concrete_pavers_03', 'grey_roof_tiles_02', 'leafy_grass', 'pavement_02', 'red_brick_03', 'rock_wall_17', 'white_stucco', 'wood_planks_grey', 'yellow_plaster'];
 const FILES = ['island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor'];
-export const PEOPLE = ['Female_Adult_01', 'Male_Adult_02', 'Business_Female_02', 'Male_Adult_06', 'Male_Adult_11', 'Female_Adult_05', 'Female_Adult_09', 'Female_Adult_13', 'Business_Male_02'];
+export const PEOPLE = ['Female_Adult_01', 'Male_Adult_02', 'Business_Female_02', 'Male_Adult_06', 'Female_Adult_05', 'Male_Adult_11', 'Female_Adult_09', 'Female_Adult_13', 'Business_Male_02'];
 export async function loadAssets(progress) {
   let n = 0; const all = [...FILES, ...PEOPLE.slice(0, 1)], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
   const town = Promise.all(TOWN.flatMap(name => ['diff', 'nor', 'rough'].map(async k => { const t = await K.loadAsync(`assets/ktx/${name}_${k}.ktx2`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.colorSpace = k === 'diff' ? T.SRGBColorSpace : T.NoColorSpace; scanned[name + '_' + k] = t; progress(++n / total); })));
@@ -45,10 +45,11 @@ export function prop(f, names) { // merged static prop, origin at its base
 /* ---------- people ---------- */
 const NPCU = { uWetMe: { value: 0 } }, clips = {};
 function clip(n) { if (clips[n]) return clips[n]; const c = A[n].animations[0].clone(); c.tracks = c.tracks.filter(t => !/^RootNode|Footsteps|MotionExtraction/.test(t.name)); return clips[n] = c; }
-export function person(name) {
+// dress(g, bones): last changes to the model while it still stands in its rest pose, see looks.js
+export function person(name, dress) {
   const g = new T.Group(), r = skClone(A[name].scene); g.add(r); const f = /Female/.test(name);
   r.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (o.geometry.attributes.color) { o.geometry.deleteAttribute('color'); o.material.vertexColors = false; } /* plain white in some files, missing in others: without it everyone shares the shaders made behind the loading screen */ if (/glasses/.test(o.material.name)) { o.material.color.set(0x111111); o.material.map = null; } register(o.material, /head|body/.test(o.material.name) ? { human: { kind: 'npc', u: NPCU } } : {}); });
-  const mx = new T.AnimationMixer(r), sit = mx.clipAction(clip('f_sit_chair_idle_neutral_01')), walk = mx.clipAction(clip(f ? 'f_walk_neutral' : 'm_walk_neutral')), idle = mx.clipAction(clip('f_idle')); walk.play(); idle.play(); sit.play(); idle.weight = sit.weight = 0; const B = {}; r.traverse(o => { if (o.isBone || /^Bip01/.test(o.name)) B[o.name.replace(/^Bip01_?/, '') || 'root'] = o; });
+  const mx = new T.AnimationMixer(r), sit = mx.clipAction(clip('f_sit_chair_idle_neutral_01')), walk = mx.clipAction(clip(f ? 'f_walk_neutral' : 'm_walk_neutral')), idle = mx.clipAction(clip('f_idle')); walk.play(); idle.play(); sit.play(); idle.weight = sit.weight = 0; const B = {}; r.traverse(o => { if (o.isBone || /^Bip01/.test(o.name)) B[o.name.replace(/^Bip01_?/, '') || 'root'] = o; }); dress?.(g, B);
   scene.add(g); const mv = addMover(g); let w = 1, ws = 0;
   return { g, mv, B, seated: 0, update(dt, moving = 1, rate = 1) { w += (moving - w) * Math.min(1, dt * 10); ws += (this.seated - ws) * Math.min(1, dt * 7); walk.weight = w * (1 - ws); idle.weight = (1 - w) * (1 - ws); sit.weight = ws; walk.timeScale = rate; mx.update(dt); }, offset(t) { walk.time = t; } };
 }

@@ -1,5 +1,6 @@
 // Things to do in the mansion: the lift, fires and lamps, the kitchen, music, bath, vanity, closet, terrace pool and the aquarium wall.
 import * as T from 'three';
+import { sfx } from './audio.js';
 import { gfx, vLight } from './gfx.js';
 import { sky } from './sky.js';
 import { save, keep } from './save.js';
@@ -15,7 +16,7 @@ export function home2(G) {
   G.fade = (f, ms = 480) => { dusk.style.opacity = 1; G.lock = G.busy = true; setTimeout(() => { f(); G.busy = false; G.lock = !!ui.open && G.lock2; setTimeout(() => { dusk.style.opacity = 0; }, 160); }, ms); };
   /* ---- front door and lift: garden, foyer, upper landing ---- */
   const STOPS = [[0, 0, 15.3, 0, 'front garden'], [F1, -5.1, -7.7, PI / 2, 'grand foyer'], [F2, -5.1, -7.7, PI / 2, 'upper floor']], ride = i => { const s = STOPS[i]; beep(660, .3, .05); setTimeout(() => beep(880, .4, .05), 500); G.auto = null; G.fade(() => { P.y = s[0]; P.x = s[1]; P.z = s[2]; P.h = s[3]; P.vy = P.v = 0; say(s[4]); }, 620); };
-  G.ride = (i, then) => { ride(i); setTimeout(() => then?.(), 900); }; G.stops = STOPS;
+  G.ride = (i, then) => { sfx(i ? 'door_open' : 'door_close', { v: .5, wet: .25 }); ride(i); setTimeout(() => then?.(), 900); }; G.stops = STOPS;
   STOPS.forEach((s, i) => { const [a, b] = [[1, 2], [2, 0], [1, 0]][i], n = j => (!i ? (j === 1 ? 'door-open|go inside' : 'arrow-up|lift to the upper floor') : !j ? 'door-open|go out to the front garden' : ''), m = j => n(j) || (j > i ? 'arrow-up|lift to the ' : 'arrow-down-to-line|lift to the ') + STOPS[j][4]; add({ x: s[1], z: s[2], y: s[0], r: 1.5, bias: .4, label: () => m(a), fn: () => ride(a), label2: () => m(b), fn2: () => ride(b) }); });
 
   /* ---- light and fire ---- */

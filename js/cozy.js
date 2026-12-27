@@ -67,8 +67,10 @@ export function makeFinds(G) {
 }
 
 /* ---------- pets: fetch, tricks, treats and things to wear ---------- */
-const WEAR = { none: ['Nothing', 'x', 0], shades: ['Sunglasses', 'glasses', 12], bandana: ['Bandana', 'heart', 10], vest: ['Float vest', 'life-buoy', 18] };
+const WEAR = { none: ['Nothing', 'x', 0], specs: ['Round glasses', 'glasses', 8], shades: ['Sunglasses', 'glasses', 12], bandana: ['Bandana', 'heart', 10], vest: ['Float vest', 'life-buoy', 18] };
 export function makePets(G) {
+  // the two smallest ones cannot read without their glasses
+  if (!save.specs) { save.specs = 1; for (const n of ['Hop', 'Nugget']) { save.own.push(n + 'specs'); if (!save.pets[n] || save.pets[n] === 'none') save.pets[n] = 'specs'; } keep(); }
   for (const p of G.pets) { const w = save.pets[p.name]; if (w) p.c.dress(w); } let who = null; const spot = new T.Vector3(); const face = (p, x, z, dt) => { p.h = turn(p.h, Math.atan2(x - p.g.position.x, z - p.g.position.z), 1 - Math.exp(-dt * 7)); };
   const end = p => { p.task = null; p.seat = undefined; p.c.paw = 0; p.wait = 2; p.tx = p.g.position.x; p.tz = p.g.position.z; };
   function trick(p, k) { let t = 0; const y0 = p.g.position.y; end(p); p.c.happy(3); beep(700, .1, .05, 'triangle'); G.feel('pet'); if (k === 'five') { G.me.pose = 'five'; const q = p.g.position, o = Math.atan2(G.P.x - q.x, G.P.z - q.z), gap = p.kind === 'dog' ? .82 : .62; for (let i = 0; i < 9; i++) { const g = o + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .7, x = q.x + Math.sin(g) * gap, z = q.z + Math.cos(g) * gap; if (!G.blocked(x, z, .16)) { G.P.x = x; G.P.z = z; break; } } G.P.h = Math.atan2(q.x - G.P.x, q.z - G.P.z); }

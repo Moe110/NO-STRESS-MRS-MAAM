@@ -11,8 +11,8 @@ import { save, keep } from './save.js';
 import { beep } from './audio.js';
 
 const R = Math.random, pick = a => a[Math.floor(R() * a.length)], clamp = (v, a, b) => (v < a ? a : v > b ? b : v), v = new T.Vector3(), ax = new T.Vector3();
-// in the order of PEOPLE: the first five are her people and always in town (phones only load five), the rest are neighbours
-const NAMES = ['Inas', 'Mohamed', 'Rania', 'Malek', '3azooz', 'Noor', 'Sofia', 'Layla', 'Adam'], MOM = 'Rania';
+// in the order of PEOPLE: the first five are her people (phones only load five; Moe lives at home with her), the rest are neighbours
+const NAMES = ['Inas', 'Mohamed', 'Rania', 'Moe', 'Malek', 'Noor', 'Sofia', 'Layla', 'Adam'], MOM = 'Rania';
 const MOMS = ['habibti, did you eat today?', 'you look beautiful. are you warm enough?', 'call me when you get home, okay?', 'I made your favorite, come over later', 'I am so proud of you, you know that?', 'drive slowly in that car, please'];
 const TALK = {
   morning: ['good morning! the light is so soft today', 'I am off to get coffee. it is that kind of morning', 'did you sleep well? you look rested'], day: ['the fountain sounds lovely today', 'I walked past three parks and still want another', 'the café has a new berry smoothie, you should try it', 'nice car! does the roof really open?'], evening: ['golden hour is the best hour', 'I am taking the long way home on purpose', 'the fairy lights come on soon, wait for it'], night: ['look up, the stars are out', 'quiet streets, good thoughts', 'one more lap around the block, then bed'], rain: ['cozy weather, right?', 'I love the sound of rain on leaves', 'forgot my umbrella and I do not even mind'],
@@ -56,7 +56,7 @@ export function makePeople(G, cafe) {
     o.walker.x = o.x; o.walker.z = o.z; const vis = o.state !== 'home' && !G.hidTown && far < (QUAL.low ? 48 : 80); o.p.g.visible = vis; const it = o.it; it.off = o.state === 'home' || G.driving || far > 6; it.x = o.x; it.z = o.z; if (!vis) return; const gy = groundY(o.x, o.z); o.y += (gy - o.y) * Math.min(1, dt * 10); o.p.g.position.set(o.x, o.y + o.seat * (s?.y ? s.y - .14 : 0), o.z); o.p.g.rotation.y = o.h;
     v.copy(o.p.g.position).sub(camera.position); const front = v.dot(camera.getWorldDirection(ax)) > -2; o.tick = (o.tick || 0) + dt; if (!front || far > 35 && o.tick < .045) return; o.p.update(o.tick, o.state === 'walk' && o.v > .15 ? 1 : 0, clamp(o.v / 1.28, .5, 1.2)); o.tick = 0;
     if (o.talk > 0 && o.p.B.R_UpperArm) { o.p.g.updateMatrixWorld(true); const k = Math.min(1, o.talk) * (.7 + .3 * Math.sin(t * 5)); ax.set(1, 0, 0).transformDirection(o.p.g.matrixWorld); rotW(o.p.B.R_UpperArm, ax, -.35 * k); rotW(o.p.B.R_Forearm, ax, -.9 * k); } }
-  make(PEOPLE[0], 0); let n = 1; setTimeout(() => morePeople(max, m => make(m, n++)), 2500);
+  make(PEOPLE[0], 0); let n = 1; setTimeout(() => morePeople(max, m => { if (m !== 'Male_Adult_06') make(m, n++); /* that one is Moe, see family.js */ }), 2500);
   return { list, spots, chat, update(dt, t) { const px = G.driving ? G.pcar.x : P.x, pz = G.driving ? G.pcar.z : P.z; for (const o of list) step(o, dt, t, px, pz); },
     draw(g, X, Z, W) { g.fillStyle = '#ffe2a8'; for (const o of list) { if (o.state === 'home') continue; const x = X(o.x), y = Z(o.z); if (Math.hypot(x - W / 2, y - W / 2) > W / 2) continue; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } } };
 }

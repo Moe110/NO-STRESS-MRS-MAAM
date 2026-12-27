@@ -157,7 +157,7 @@ export function register(mat, ext = {}) {
     if (ext.sea) f = seaPatch(f); if (ext.sand) f = sandPatch(f);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
+  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
 }
 
@@ -183,7 +183,7 @@ const poreTex = (() => { let t; return () => { if (t) return t; // cellular pore
 function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   const head = o.kind === 'head'; Object.assign(shader.uniforms, o.u, { tPore: { value: poreTex() } });
   if (o.kind === 'body') shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBd = position;');
-  if (head) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHd;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vHd = position.z;');
+  if (head) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHd, vFl; attribute float _fl;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vHd = position.z; vFl = _fl;');
   if (o.kind === 'cloth') shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform vec3 uCl[56]; uniform vec4 uClo;').replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
   if ( _sway > 0.0 && uClo.z > 0.0 ) { float a = fract( atan( position.x, 0.055 - position.y ) / 6.2831853 + 1.0 ) * 14.0, f = fract( a ), d = clamp( ( uClo.x - position.z ) / ( uClo.x - uClo.y ), 0.0, 1.0 ) * 4.0; int i = int( a ) % 14, k = ( i + 1 ) % 14, j = int( min( d, 3.999 ) ); d -= float( j ); f = f * f * ( 3.0 - 2.0 * f );
     vec3 o = mix( uCl[ i * 4 + j ], uCl[ k * 4 + j ], f ) * d; if ( j > 0 ) o += mix( uCl[ i * 4 + j - 1 ], uCl[ k * 4 + j - 1 ], f ) * ( 1.0 - d );
@@ -192,7 +192,7 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   { float s = _sway > 1.001 ? _sway - 1.002 : _sway; vec3 o = mix( uSwayA, uSwayB, s ) * s; o.xz += vec2( sin( uTime * 1.7 + position.z * 14.0 ), cos( uTime * 1.3 + position.x * 17.0 ) ) * 0.004 * s; mvPosition.xyz += ( viewMatrix * vec4( o, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }`); }
   f = f.replace('#include <common>', /* glsl */`#include <common>
   uniform sampler2D tPore; uniform float uWetMe; float gSkin = 0.0, gHair = 0.0, gEye = 0.0, gThin = 0.0, gStrand = 0.0;
-  ${head || o.kind === 'hair' ? 'uniform vec3 uHair; vec3 dye( float l ) { return uHair * mix( 0.28, 1.35, smoothstep( 0.0, 0.16, l ) ); }' : ''} ${head ? 'uniform sampler2D tWr; uniform vec3 uWr, uTied; uniform vec4 uLip; varying float vHd;' : ''} ${o.kind === 'body' ? 'uniform vec3 uTop, uBot; uniform vec2 uTint; uniform vec4 uPat, uShoe; uniform float uTights; varying vec3 vBd; float gCloth = 0.0;' : ''}`);
+  ${head || o.kind === 'hair' ? 'uniform vec3 uHair; vec3 dye( float l ) { return uHair * mix( 0.28, 1.35, smoothstep( 0.0, 0.16, l ) ); }' : ''} ${head ? 'uniform sampler2D tWr; uniform vec3 uWr, uTied; uniform vec4 uLip; varying float vHd, vFl; float gFl = 0.0; const vec3 SKINC = vec3( 0.52, 0.335, 0.25 );' : ''} ${o.kind === 'body' ? 'uniform vec3 uTop, uBot; uniform vec2 uTint; uniform vec4 uPat, uShoe; uniform float uTights; uniform vec3 uTied; varying vec3 vBd; float gCloth = 0.0;' : ''}`);
   if (head) f = f.replace('#include <map_fragment>', /* glsl */`
   vec2 eUv = vMapUv; float iris = 9.0;
   if ( vMapUv.x > 0.198 && vMapUv.x < 0.326 && vMapUv.y > 0.855 ) { // the iris sits behind the cornea: bend the view ray and walk to it
@@ -200,7 +200,7 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
     if ( iris < 1.25 ) { mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); vec3 v = normalize( normalize( vViewPosition ) * tb ), r = refract( - v, vec3( 0.0, 0.0, 1.0 ), 1.0 / 1.376 ); eUv += r.xy / max( - r.z, 0.4 ) * 0.42 * smoothstep( 1.25, 0.55, iris ) * 0.0195; }
   }
   { vec4 c = textureGrad( map, eUv, dFdx( vMapUv ), dFdy( vMapUv ) ); if ( iris < 9.0 ) { c.rgb *= mix( 1.0, 0.45, smoothstep( 0.82, 1.0, iris ) * smoothstep( 1.3, 1.02, iris ) ); if ( iris < 0.95 ) c.rgb *= 1.35; } diffuseColor *= c; }`);
-  if (o.kind === 'hair') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gHair = 1.0; gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 60.0, 3.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) * mix( 1.0, 0.55, uWetMe );'); // strands shadow each other, a full mirror of the room turns black hair brown
+  if (o.kind === 'hair') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gHair = 1.0;' + (o.card ? ' diffuseColor.rgb = vec3( 0.04 + 0.075 * texture2D( tPore, vMapUv * vec2( 30.0, 2.0 ) ).r );' : '') + ' gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 60.0, 3.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) * mix( 1.0, 0.55, uWetMe );'); // strands shadow each other, a full mirror of the room turns black hair brown
   if (head || o.kind === 'hair') f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
   { float hs = dot( reflectedLight.directSpecular, vec3( 0.333 ) ); hs = 0.05 * hs / ( hs + 0.16 ); vec3 is = vec3( dot( reflectedLight.indirectSpecular, vec3( 0.333 ) ) ) * vec3( 0.26, 0.27, 0.3 ); reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, is, gHair ); reflectedLight.directSpecular = mix( reflectedLight.directSpecular, hs * vec3( 0.94, 0.97, 1.06 ), gHair ); }
   #ifdef USE_CLEARCOAT
@@ -209,8 +209,10 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   if (o.kind === 'npc') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n gSkin = smoothstep( 0.02, 0.08, diffuseColor.r - diffuseColor.b ) * smoothstep( 0.1, 0.25, diffuseColor.r );');
   if (o.kind === 'head' || o.kind === 'body') f = f.replace('#include <roughnessmap_fragment>', /* glsl */`
   vec4 pk = texture2D( roughnessMap, vRoughnessMapUv ); float roughnessFactor = roughness * pk.g; gSkin = pk.r;
-  ${head ? /* glsl */`gEye = smoothstep( 0.85, 0.95, pk.b ); gHair = smoothstep( 0.55, 0.68, pk.b ) * ( 1.0 - gEye ) * step( pk.r, 0.6 ); { float k = gHair * uTied.z * smoothstep( uTied.x, uTied.y, vHd ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.72, 0.52, 0.43 ), k ); gSkin = mix( gSkin, 0.85, k ); roughnessFactor = mix( roughnessFactor, 0.55, k ); gHair *= 1.0 - k; } gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 40.0, 4.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = mix( diffuseColor.rgb, dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), gHair ); { vec2 lp = ( vMapUv - vec2( 0.499, 0.411 ) ) / vec2( 0.054, 0.024 ), ck = ( vec2( abs( vMapUv.x - 0.5 ), vMapUv.y ) - vec2( 0.09, 0.35 ) ) / vec2( 0.045, 0.045 ); float red = smoothstep( 0.03, 0.12, diffuseColor.r - diffuseColor.g ), lipK = smoothstep( 1.0, 0.75, dot( lp, lp ) ); vec3 lc = uLip.rgb * ( 0.35 + dot( diffuseColor.rgb, vec3( 0.45 ) ) ); diffuseColor.rgb = mix( diffuseColor.rgb, lc, uLip.w * lipK * ( 0.55 + 0.45 * red ) ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.05, 0.72, 0.7 ), uLip.w * 0.5 * smoothstep( 1.0, 0.0, length( ck ) ) ); } gThin = gSkin * smoothstep( 0.16, 0.24, abs( vMapUv.x - 0.5 ) ) * 0.8;`
-    : /* glsl */`{ float tp = smoothstep( 0.75, 0.95, pk.b ), bt = smoothstep( 0.35, 0.48, pk.b ) * ( 1.0 - tp ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, uTop * clamp( l * 4.6, 0.0, 1.5 ), tp * uTint.x ); diffuseColor.rgb = mix( diffuseColor.rgb, uBot * clamp( l * 9.0, 0.0, 1.7 ), bt * uTint.y );
+  ${head ? /* glsl */`gEye = smoothstep( 0.85, 0.95, pk.b ); gHair = smoothstep( 0.55, 0.68, pk.b ) * ( 1.0 - gEye ) * step( pk.r, 0.6 ); if ( vFl < -0.5 ) { gHair = 1.0; gEye = 0.0; gSkin = 0.0; roughnessFactor = 0.5; diffuseColor.rgb = vec3( 0.035 + 0.075 * texture2D( tPore, vMapUv * vec2( 30.0, 2.0 ) ).r + 0.35 * min( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ), 0.12 ) ); } { float k = gHair * uTied.z * smoothstep( uTied.x, uTied.y, vHd ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.72, 0.52, 0.43 ), k ); gSkin = mix( gSkin, 0.85, k ); roughnessFactor = mix( roughnessFactor, 0.55, k ); gHair *= 1.0 - k;
+    k = vFl > 0.9995 ? 1.0 : vFl * uTied.z * ( 1.0 - gEye ); diffuseColor.rgb = mix( diffuseColor.rgb, SKINC * ( 1.0 - 0.55 * max( vFl - 1.0, 0.0 ) ), k ); gSkin = mix( gSkin, 0.85, k ); roughnessFactor = mix( roughnessFactor, 0.55, k ); gHair *= 1.0 - k; gFl = k; } gStrand = ( diffuseColor.g * 14.0 + texture2D( tPore, vMapUv * vec2( 40.0, 4.0 ) ).r - 0.9 ) * 0.4; diffuseColor.rgb = mix( diffuseColor.rgb, dye( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), gHair ); { vec2 lp = ( vMapUv - vec2( 0.499, 0.411 ) ) / vec2( 0.054, 0.024 ), ck = ( vec2( abs( vMapUv.x - 0.5 ), vMapUv.y ) - vec2( 0.09, 0.35 ) ) / vec2( 0.045, 0.045 ); float red = smoothstep( 0.03, 0.12, diffuseColor.r - diffuseColor.g ), lipK = smoothstep( 1.0, 0.75, dot( lp, lp ) ); vec3 lc = uLip.rgb * ( 0.35 + dot( diffuseColor.rgb, vec3( 0.45 ) ) ); diffuseColor.rgb = mix( diffuseColor.rgb, lc, uLip.w * lipK * ( 0.55 + 0.45 * red ) ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.05, 0.72, 0.7 ), uLip.w * 0.5 * smoothstep( 1.0, 0.0, length( ck ) ) ); } gThin = gSkin * smoothstep( 0.16, 0.24, abs( vMapUv.x - 0.5 ) ) * 0.8;`
+    : /* glsl */`{ float tp = smoothstep( 0.75, 0.95, pk.b ), bt = smoothstep( 0.35, 0.48, pk.b ) * ( 1.0 - tp ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+      { float w = tp * uTied.z * smoothstep( 0.0, 0.05, vBd.y ) * smoothstep( 0.16, 0.05, l ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.19, 0.185, 0.185 ) * ( 0.8 + 1.2 * l ), w ); l = mix( l, 0.19, w ); } // the shadow of her long hair is painted on the scanned shirt diffuseColor.rgb = mix( diffuseColor.rgb, uTop * clamp( l * 4.6, 0.0, 1.5 ), tp * uTint.x ); diffuseColor.rgb = mix( diffuseColor.rgb, uBot * clamp( l * 9.0, 0.0, 1.7 ), bt * uTint.y );
       // outfits: 1 pyjama stars, 2 sailor stripes, 3 surf suit with colour blocks; uPat.yzw is the accent colour
       float hgt = vBd.z * 0.86 + 0.86, cl = max( tp * uTint.x, bt * uTint.y ), sh = 1.0 - max( tp, bt ); gCloth = cl; vec3 ac = uPat.yzw * clamp( l * 4.6 + 0.35 * bt, 0.45, 1.3 );
       if ( uPat.x > 0.5 && uPat.x < 1.5 ) { vec2 g = vMapUv * 34.0; g.x += 0.5 * mod( floor( g.y ), 2.0 ); vec2 q = fract( g ) - 0.5; float an = atan( q.y, q.x ), st = length( q ) * ( 1.0 + 0.32 * cos( an * 5.0 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, ac, cl * smoothstep( 0.2, 0.15, st ) ); }
@@ -221,7 +223,7 @@ function humanPatch(f, shader, o) { // kind: head | hair | body | npc
   { float dry = 1.0 - gSkin; roughnessFactor = mix( roughnessFactor, mix( 0.22, 0.3, dry ), uWetMe * ( 1.0 - gEye ) * 0.85 ); diffuseColor.rgb *= mix( 1.0, mix( 0.94, 0.5, dry ), uWetMe * ( 1.0 - gEye ) ); }`);
   if (o.kind !== 'hair' && o.kind !== 'cloth') f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
   { vec2 pu = vMapUv * ${head ? '34.0' : '46.0'}; float px = length( fwidth( pu ) ); vec3 p = texture2D( tPore, pu ).xyz * 2.0 - 1.0; mat3 tb = getTangentFrame( - vViewPosition, normalize( vNormal ), vMapUv ); // micro normals: pores and fine creases
-    float k = gSkin * smoothstep( 0.35, 0.02, px ) * 0.34; vec2 w = p.xy * k;
+    ${head ? 'normal = normalize( mix( normal, nonPerturbedNormal, gFl ) );' : ''} float k = gSkin * smoothstep( 0.35, 0.02, px ) * 0.34; vec2 w = p.xy * k;
     ${head ? /* glsl */`if ( dot( uWr, vec3( 1.0 ) ) > 0.01 ) { vec2 e = vec2( 1.0 / 512.0, 0.0 ); w += vec2( dot( texture2D( tWr, vMapUv + e ).rgb - texture2D( tWr, vMapUv - e ).rgb, uWr ), dot( texture2D( tWr, vMapUv + e.yx ).rgb - texture2D( tWr, vMapUv - e.yx ).rgb, uWr ) ) * 0.9; } // wrinkle maps driven by the facial rig` : ''}
     ${o.kind === 'body' ? 'if ( uPat.x > 2.5 || uTights > 0.5 ) normal = normalize( mix( normal, normalize( vNormal ), 0.7 * gCloth ) );' : ''} normal = normalize( normal + tb * vec3( w, 0.0 ) ); }`);
   if (head) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= gEye; material.clearcoatRoughness = 0.03;');
@@ -279,14 +281,12 @@ function pomPatch(f, shader, o) {
   return f;
 }
 
-/* ---- forged carbon: overlapping chips of fibre, each one catches the light at its own angle ---- */
+/* ---- carbon parts: gloss black over a fine twill weave that only shows up close and melts into plain black with distance ---- */
 function forgedPatch(f, shader) {
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFC = position;');
-  f = f.replace('#include <common>', '#include <common>\nvarying vec3 vFC; float gChip = 0.0; vec2 gTilt = vec2( 0.0 );').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
-  { vec2 p = vec2( vFC.x + vFC.y * 0.71, vFC.z + vFC.y * 0.63 ); float px = length( fwidth( p ) ) * 26.0; vec3 b = vec3( 0.0 ); float w0 = -1.0;
-    for ( int i = 0; i < 4; i ++ ) { float a = float( i ) * 0.83 + 0.4, c = cos( a ), s = sin( a ); vec2 q = mat2( c, s, -s, c ) * p * vec2( 24.0, 44.0 ) + float( i ) * 5.7, id = floor( q ); float h = wHash( id + float( i ) * 31.0 ); if ( h > w0 ) { w0 = h; b = vec3( wHash( id + 3.1 ), wHash( id + 7.7 ), wHash( id + 1.9 ) ); } }
-    float k = smoothstep( 2.4, 0.4, px ); gChip = mix( 0.42, b.x, k ); gTilt = ( b.yz - 0.5 ) * k; diffuseColor.rgb = vec3( 0.012 + 0.085 * gChip * gChip ); }`)
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize( normal + mat3( viewMatrix ) * vec3( gTilt.x, 0.0, gTilt.y ) * 0.35 );');
+  f = f.replace('#include <common>', '#include <common>\nvarying vec3 vFC;').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+  { vec2 p = vec2( vFC.x + vFC.y * 0.71, vFC.z + vFC.y * 0.63 ) * 150.0; float px = max( length( dFdx( p ) ), length( dFdy( p ) ) ), k = smoothstep( 0.45, 0.12, px );
+    vec2 c = floor( p ), q = fract( p ) - 0.5; float over = step( 1.5, mod( c.x + c.y, 4.0 ) ), t = over > 0.5 ? q.x : q.y; diffuseColor.rgb = vec3( 0.0135 + k * ( 0.011 * ( over - 0.5 ) + 0.006 * ( 0.5 - 2.0 * t * t ) ) ); }`);
   return f;
 }
 

@@ -10,3 +10,5 @@
 | 3D engine | [three.js](https://threejs.org) r170 | MIT |
 
 The pets, the pool, the wrinkle map and the baked house lighting were made for this game. Models were simplified and compressed for real-time use.
+
+Sound effects (`assets/sfx.mp3`) were synthesised for this game with `tools/sounds.mjs`; no recordings are used.

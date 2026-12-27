@@ -29,7 +29,7 @@ const ZONES = {
   diner: { f: 'sea_diner', name: 'The Krusty Krab', at: [16.5, -26, PI], dist: 5.6, dry: 1, top: 7, floors: [[0, 0, -46, 32, -14, .16]] },
   house: { f: 'sea_house', name: 'SpongeBob\'s house', at: [1.6, 2.6, -PI / 2], dist: 4.6, dry: 1, top: 4.7, floors: [[UPY[0], -14, -15, 9, 9, .12, [1, 3]], [UPY[1], -14, -15, 9, 9, .12, [-7, -9]], [UPY[2], -14, -15, 9, 9, .12, [-2, -2]]] },
   // these three are built in seahomes.js
-  studio: { name: 'Squidward\'s house', at: [0, 1.5, PI], dist: 4.9, dry: 1, top: 4.3, floors: [[0, -6, -6, 6, 6, .12]] },
+  studio: { name: 'Squidward\'s house', at: [0, 1.5, PI], dist: 4.9, dry: 1, top: 3.9, floors: [[0, -6, -6, 6, 6, .12], [UPY[1], -6, -6, 6, 6, .12, [2.4, 1.6]]] },
   cave: { name: 'Under Patrick\'s rock', at: [.4, 1.3, PI], dist: 4.6, dry: 1, top: 3.2, floors: [[0, -6.4, -6.4, 6.4, 6.4, .12]] },
   bucket: { name: 'The Chum Bucket', at: [.7, 0, PI], dist: 5.2, dry: 1, top: 4.5, floors: [[0, -6.6, -6.6, 6.6, 6.6, .12]] },
 };
@@ -41,7 +41,7 @@ export function makeSea(G) {
   const { P, me, say } = G; let on = false, busy = false, zone = null, zid = '', grids = [], root = null, attic = null, oldSky = null, rays = 0, dome, bub, shad, life, hum = 6; const pals = [], items = [], S = { items, on: () => on, get id() { return zid; }, get root() { return root; }, get bub() { return bub; }, get shad() { return shad; }, get life() { return life; }, get grid() { return grid(P.y); }, OZ, UPY, file, pals, beside: (o, i) => beside(o, i) }, boat = S.boat = makeBoat(G, S); S.gates = makeGates(G, S); S.room = {};
   const grid = (y = 0) => { let b = grids[0]; for (const g of grids) if (g.o.y !== undefined && g.o.y <= y + 1) b = g; return b; };
   /* ---------- what the game asks about the place ---------- */
-  const away = S.away = { items, get dist() { return boat.on ? 9.2 : zone.dist; }, get ride() { return boat.on; }, get rush() { return Math.abs(boat.b.v); }, get quat() { return boat.quat; }, drive: dt => boat.drive(dt), out: () => boat.out(true), call: () => boat.call(), get near() { return zone.dry ? .9 : 2.3; }, name: () => (zid === 'house' ? ['SpongeBob\'s house', 'The bedroom upstairs', 'The library'][grids.indexOf(grid(P.y))] : zone.name),
+  const away = S.away = { items, get dist() { return boat.on ? 9.2 : zone.dist; }, get ride() { return boat.on; }, get rush() { return Math.abs(boat.b.v); }, get quat() { return boat.quat; }, drive: dt => boat.drive(dt), out: () => boat.out(true), call: () => boat.call(), get near() { return zone.dry ? .9 : 2.3; }, name: () => (zid === 'house' ? ['SpongeBob\'s house', 'The bedroom upstairs', 'The library'][grids.indexOf(grid(P.y))] : zid === 'studio' && grids.indexOf(grid(P.y)) ? 'The gallery upstairs' : zone.name),
     ground: (x, z, y) => grid(y).ground(x, z - OZ), edge: (x, z, y) => grid(y).edge(x, z - OZ), clear: (x, y, z, dx, dy, dz, far) => { let d = grid(P.y).clear(x, y, z - OZ, dx, dy, dz, far); if (zone.top && dy > 0) d = Math.min(d, Math.max(.5, (grid(P.y).o.y + zone.top - y) / dy)); return d; }, get move() { return zone.dry ? null : move; }, frame, home: () => leave(), menu: () => life.menu(), mini, key: k => life.key?.(k) };
 
   // her steps out in the open: she slips round a building instead of stopping at it, and swims up over anything too high to step on

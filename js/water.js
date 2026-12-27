@@ -35,7 +35,7 @@ export function addWater(o) { // {x,z,y,w,d,round,color,jets}
 }
 export function splash(x, z, amp = .5, rad = .5) { queue.push([x, z, amp, rad]); }
 
-let acc = 0, lastJet = 0;
+let acc = 0, lastJet = 0, odd = 0, shownIn = null;
 const pl = new T.Plane(), q = new T.Vector4(), cp = new T.Vector4(), v = new T.Vector3(), tgt = new T.Vector3(), rot = new T.Matrix4(), fr = new T.Frustum(), pm = new T.Matrix4(), sph = new T.Sphere();
 gfx.preRender = dt => {
   let best = null, bd = 60; for (const w of gfx.waters) { const d = w.pos.distanceTo(gfx.focus) - w.r; if (d < bd) { bd = d; best = w; } }
@@ -49,16 +49,23 @@ gfx.preRender = dt => {
   active.m.uniforms.sim.value = a.texture;
 };
 // render the scene mirrored in the plane y into `target`; `tm` receives the projective texture matrix
-export function mirror(y, target, tm, far = 400) {
+// box: [x0, z0, x1, z1] of the water. Only what can be seen in it is drawn, everything beside it is skipped before it costs anything
+const zoom = new T.Matrix4(), wp = new T.Vector4();
+function part(box, y, target) { let x0 = 1, y0 = 1, x1 = -1, y1 = -1; for (let i = 0; i < 4; i++) { wp.set(box[i & 1 ? 2 : 0], y, box[i & 2 ? 3 : 1], 1).applyMatrix4(rcam.matrixWorldInverse).applyMatrix4(rcam.projectionMatrix); if (wp.w < .2) return false; x0 = Math.min(x0, wp.x / wp.w); x1 = Math.max(x1, wp.x / wp.w); y0 = Math.min(y0, wp.y / wp.w); y1 = Math.max(y1, wp.y / wp.w); }
+  const W = target.width, H = target.height, m = .2, a = Math.max(0, Math.floor((x0 - m + 1) / 2 * W)), b = Math.min(W, Math.ceil((x1 + m + 1) / 2 * W)), c = Math.max(0, Math.floor((y0 - m + 1) / 2 * H)), d = Math.min(H, Math.ceil((y1 + m + 1) / 2 * H)); if (b - a < 2 || d - c < 2 || (b - a) * (d - c) > W * H * .94) return false;
+  const sx = W / (b - a), sy = H / (d - c); zoom.set(sx, 0, 0, sx * (1 - (a + b) / W), 0, sy, 0, sy * (1 - (c + d) / H), 0, 0, 1, 0, 0, 0, 0, 1); target.viewport.set(a, c, b - a, d - c); target.scissor.copy(target.viewport); target.scissorTest = true; return true; }
+export function mirror(y, target, tm, far = 400, box) { box ? rcam.layers.disable(4) : rcam.layers.enable(4);
   rot.extractRotation(camera.matrixWorld); v.setFromMatrixPosition(camera.matrixWorld); tgt.set(0, 0, -1).applyMatrix4(rot).add(v); rcam.position.set(v.x, 2 * y - v.y, v.z); tgt.y = 2 * y - tgt.y;
   rcam.up.set(0, 1, 0).applyMatrix4(rot); rcam.up.y *= -1; rcam.lookAt(tgt); rcam.near = camera.near; rcam.far = far; rcam.fov = camera.fov; rcam.aspect = camera.aspect; rcam.updateProjectionMatrix(); rcam.updateMatrixWorld();
   tm.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(rcam.projectionMatrix).multiply(rcam.matrixWorldInverse);
+  target.viewport.set(0, 0, target.width, target.height); target.scissorTest = false; const cut = box && part(box, y, target);
   pl.setFromNormalAndCoplanarPoint(v.set(0, 1, 0), tgt.set(0, y, 0)).applyMatrix4(rcam.matrixWorldInverse); cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant); const P = rcam.projectionMatrix, e = P.elements; // oblique near plane
-  q.set((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1 - .003; e[14] = cp.w;
+  q.set((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1 - .003; e[14] = cp.w; if (cut) P.premultiply(zoom);
   rcam.projectionMatrixInverse.copy(P).invert(); for (const w of gfx.waters) w.mesh.visible = false; renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, rcam); for (const w of gfx.waters) w.mesh.visible = true;
 }
 gfx.postRender = () => { // mirror the scene for next frame
   if (!active || !FX.water || !FX.reflections) { if (active) active.m.uniforms.ro.value = 0; return; }
   const y = active.pos.y; pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph) || active.pos.distanceTo(camera.position) > 70) return;
-  mirror(y, reflRT, texM); active.m.uniforms.ro.value = 1;
+  if (active === shownIn && odd++ % (gfx.lazy ? 4 : 2)) return; shownIn = active;
+  mirror(y, reflRT, texM, 400, [active.x - active.w / 2, active.z - active.d / 2, active.x + active.w / 2, active.z + active.d / 2]); active.m.uniforms.ro.value = 1;
 };

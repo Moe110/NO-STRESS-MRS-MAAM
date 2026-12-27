@@ -2,6 +2,7 @@ import { pause } from './net.js';
 // Material extensions: cascaded shadows on everything, plus parallax occlusion
 // mapping, metallic-flake clearcoat paint and translucent leaves.
 import * as T3 from 'three';
+import { CSMShader } from 'three/addons/csm/CSMShader.js';
 import { GAR } from './garplan.js';
 
 export const CASCADES = 3;
@@ -156,6 +157,8 @@ const sandPatch = f => f.replace('#include <roughnessmap_fragment>', `#include <
 { float e = gWP.x - 228.2 - 1.2 * sin( uTime * 0.42 - 0.7 + gWP.z * 0.05 ) - 0.8 * wNoise( vec2( gWP.z * 0.35, 3.0 ) ), w = smoothstep( -1.6, 0.4, e ) * step( 6.0, gWP.z ) * step( gWP.z, 182.0 ); diffuseColor.rgb *= mix( 0.92 + 0.12 * wNoise( gWP.xz * 0.6 ), 0.55, w ); roughnessFactor = mix( roughnessFactor, 0.28, w ); }`);
 
 const registered = new WeakSet();
+// The same light with less work: a lamp that is off or out of reach adds nothing, and the side of a wall that faces away from the sun needs no shadow lookup.
+const LIGHTS = plain => { let f = CSMShader.lights_fragment_begin; const a = 'RE_Direct( directLight,'; f = f.replace(a, 'if ( directLight.visible ) ' + a); return plain ? f.replace('directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]', 'directLight.color *= ( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap[ i ]') : f; };
 export function register(mat, ext = {}) {
   if (registered.has(mat)) return mat;
   registered.add(mat);
@@ -167,6 +170,7 @@ export function register(mat, ext = {}) {
     if (ext.human) f = humanPatch(f, shader, ext.human);
     f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', GI(ext.planar));
     if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', MICRO);
+    f = f.replace('#include <lights_fragment_begin>', LIGHTS(!ext.leaf && !ext.human && !ext.fur && !ext.flake));
     f = `#define USE_CSM 1\n#define CSM_CASCADES ${CASCADES}\n#define CSM_FADE\n` + f;
     f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf, ext.human));
     if (ext.pom) f = pomPatch(f, shader, ext.pom);

@@ -39,7 +39,7 @@ export function batchStatic(list) {
 }
 
 /* ---------- reflection probe of the room she is in ---------- */
-const crt = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), cc = new T.CubeCamera(.08, 60, crt); cc.coordinateSystem = renderer.coordinateSystem; cc.updateCoordinateSystem(); scene.add(cc);
+const crt = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), cc = new T.CubeCamera(.08, 60, crt); for (const c of cc.children) c.layers.enable(4); cc.coordinateSystem = renderer.coordinateSystem; cc.updateCoordinateSystem(); scene.add(cc);
 let cur = null, face = 0, todo = 0, stamp = '';
 export function updateRoom(up, fy = 0) { // up = the mansion room she is in, fy = height of its floor
   gfx.indoor = !!up; U.uFloorY.value = up ? up.y0 > 5 || fy < up.y0 + 3 ? up.y0 : fy : 0; const st = (up?.[0] || '') + gfx.phase; if (up && st !== stamp) { stamp = st; cur = up; todo = 6; face = 0; }
@@ -55,7 +55,7 @@ const probe = () => { // refresh one face per frame after entering a room
 const frt = new T.WebGLRenderTarget(640, 360, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter }); let odd = 0;
 gfx.probe = () => {
   probe(); const pool = !stamp && gfx.pool?.visible, y = pool ? POOL.y : U.uFloorY.value, on = (pool || cur && stamp) && FX.reflections && camera.position.y - y < 9 && camera.position.y > y; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
-  const cut = U.uCut.value.w; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(y, frt, U.uPlanarM.value, pool ? 160 : 60); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut;
+  const cut = U.uCut.value.w; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(y, frt, U.uPlanarM.value, pool ? 160 : 60, pool ? [POOL.x0, POOL.z0, POOL.x1, POOL.z1] : undefined); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut;
 };
 
 /* ---------- finishing: call once after everything is built ---------- */
@@ -71,6 +71,6 @@ const uB = new T.Box3(), uS = new T.Sphere(), uC = new T.Vector3(), uM = []; let
 const take = o => { if (!o.visible) return; if (o.isSkinnedMesh) { uC.setFromMatrixPosition(o.matrixWorld); uB.expandByPoint(uS.center.copy(uC).addScalar(1)); uB.expandByPoint(uS.center.copy(uC).addScalar(-1)); uM.push(o); } else if (o.isMesh && !o.isInstancedMesh && o.geometry.attributes.position) { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); uS.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); const r = uS.radius; if (r >= 0) { uB.expandByPoint(uC.copy(uS.center).addScalar(r)); uB.expandByPoint(uC.copy(uS.center).addScalar(-r)); } uM.push(o); } for (const c of o.children) take(c); };
 function unit(o, p, k) { if (!o.visible || o.isLight || o.isInstancedMesh || o.userData.whole) return; if (o.userData.big) { for (const c of o.children) unit(c, p, k); return; }
   uB.makeEmpty(); uM.length = 0; take(o); if (!uM.length) return; const r = uB.getSize(uC).length() * .5; if (r > 6 && !o.isMesh && o.children.length) { o.userData.big = true; for (const c of o.children) unit(c, p, k); return; }
-  const a = r / Math.max(.1, uB.getCenter(uC).distanceTo(p) - r * .6), off = a < k || uOut && r < 1.3 && uIn(uC), cast = a > k * 6; for (const m of uM) { const u = m.userData; if (u.cast === undefined) u.cast = m.castShadow; if (u.cast) m.castShadow = cast && !u.noCast; if (u.off !== off) { u.off = off; m.layers.set(off ? 1 : 0); } } }
+  const a = r / Math.max(.1, uB.getCenter(uC).distanceTo(p) - r * .6), off = a < k || uOut && r < 1.3 && uIn(uC), cast = a > k * 6; for (const m of uM) { const u = m.userData; if (u.cast === undefined) u.cast = m.castShadow; if (u.cast) m.castShadow = cast && !u.noCast; const lay = off ? 1 : a < .03 ? 4 : 0; if (u.off !== lay) { u.off = lay; m.layers.set(lay); } /* 4: too small for the ripples of a pond or the paint of a car to show it */ } }
 let uOut = false; const uIn = c => c.y > 3.2 && c.z < 6 && c.z > -30 && Math.abs(c.x) < 24; // she is in the street: small things inside the mansion cannot be seen from there
 export function tiny(scene, cam, low, out) { uOut = out; const p = cam.position, all = scene.children, n = all.length; let c = Math.hypot(p.x - ux, p.z - uz) > 25 ? n : Math.ceil(n / 30); ux = p.x; uz = p.z; while (c--) { const o = all[ui++ % n]; if (o && o.frustumCulled !== false) unit(o, p, low ? .009 : .005); } }

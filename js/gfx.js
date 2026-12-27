@@ -275,12 +275,15 @@ gfx.fin = finM;
 
 /* ---------- dynamic cube reflections for the hero car ---------- */
 const cubeRT = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType, generateMipmaps: false }); cubeRT.texture.mapping = T.CubeReflectionMapping;
+camera.layers.enable(4);
 const cube = new T.CubeCamera(.3, 400, cubeRT); cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); scene.add(cube);
-let face = 0, primed = false;
+let face = 0, primed = false, fresh = 7, cubeLit = 0; const cubeAt = new T.Vector3(1e6, 0, 0);
 gfx.cubeTex = cubeRT.texture;
 function updateCube() {
-  const h = gfx.hero; if (!h) return; const on = FX.reflections && h.g.position.distanceTo(camera.position) < 60;
+  const h = gfx.hero; if (!h) return; const on = FX.reflections && h.g.visible && h.g.position.distanceTo(camera.position) < 60;
   h.setEnv(FX.reflections && primed ? cubeRT.texture : null); if (!on) return;
+  // a parked car keeps its reflections: one of the six sides is renewed now and then, all of them quickly after it has moved or the light has changed
+  const lit = gfx.sunI + sunDir.x * 9 + (gfx.night ? 50 : 0); if (h.g.position.distanceToSquared(cubeAt) > .01 || Math.abs(lit - cubeLit) > .12) { cubeAt.copy(h.g.position); cubeLit = lit; fresh = 7; } if (primed && fresh <= 0 && fr % 20) return; if (primed && fr & 1) return; fresh--;
   cube.position.copy(h.g.position); cube.position.y += .95; cube.updateMatrixWorld(true); h.g.visible = false; gfx.waters.forEach(w => w.mesh.visible = false);
   for (let n = primed ? 1 : 6; n--;) { renderer.setRenderTarget(cubeRT, face); renderer.clear(); renderer.render(scene, cube.children[face]); face = (face + 1) % 6; if (face === 0) { primed = true; cubeRT.texture.needsPMREMUpdate = true; } }
   h.g.visible = true; gfx.waters.forEach(w => w.mesh.visible = true);
@@ -304,10 +307,15 @@ function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT
 function adapt(ms) {
   if (!fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
   gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
+  // on land the aim is 60 a second: a slightly smaller picture is enough for that on most devices. The sea (z = 3000) keeps its own, gentler rule
+  if (gfx.frameMs > 18 && gfx.frameMs <= 25 && gfx.scale > .84 && camera.position.z < 1500) { fast = 0; if (++slow > 90) { slow = 0; gfx.scale = Math.max(.84, gfx.scale - .08); resize(); } return; }
   if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 14 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
 }
 
 /* ---------- frame ---------- */
+const calmP = new T.Vector3(1e6, 0, 0), calmQ = new T.Quaternion(), calmS = new T.Vector3(); let calmN = 0;
+// an object that has not moved keeps its matrix, and so does everything attached to it. Most of the 4,000 things in town never move
+T.Object3D.prototype.updateMatrix = function () { const p = this.position, q = this.quaternion, s = this.scale, k = this._still; if (k && k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z && k[6] === q.w && k[7] === s.x && k[8] === s.y && k[9] === s.z && this._under === this.parent && this._mat === this.matrix && k[10] === this.matrix.elements[12] && k[11] === this.matrix.elements[0]) return; const n = k || (this._still = new Float64Array(12)); n[0] = p.x; n[1] = p.y; n[2] = p.z; n[3] = q.x; n[4] = q.y; n[5] = q.z; n[6] = q.w; n[7] = s.x; n[8] = s.y; n[9] = s.z; this._under = this.parent; this._mat = this.matrix; this.matrix.compose(p, q, s); n[10] = this.matrix.elements[12]; n[11] = this.matrix.elements[0]; this.matrixWorldNeedsUpdate = true; };
 const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let fr = 0, first = true, lastFov = 0, eye = 1.15;
 const picked = []; const byD = (a, b) => a.d - b.d; function pickNear(list, n, max) { picked.length = 0; for (const s of list) if (s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max) picked.push(s); picked.sort(byD); if (picked.length > n) picked.length = n; return picked; }
 gfx.render = (dt, now) => {
@@ -316,12 +324,16 @@ gfx.render = (dt, now) => {
   camera.updateMatrixWorld(); updateLights();
   // cascades: nearest every frame, the wide ones alternate
   csm.update(); csm.getExtendedBreaks(U.CSM_cascades.value); U.cameraNear.value = camera.near; U.shadowFar.value = Math.min(camera.far, csm.maxFar);
-  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (first || (QUAL.low ? [0, 1, 0, 2][fr & 3] === i : (i === 0 && (!gfx.lazy || fr & 1)) || fr % (gfx.indoor ? 9 : 3) === i)) l.shadow.needsUpdate = true; });
+  // while the view and the sun stand still the two wide shadow maps would come out the same, so they are only renewed now and then for people and cars in the distance
+  const calm = camera.position.distanceToSquared(calmP) < 1e-5 && 1 - Math.abs(camera.quaternion.dot(calmQ)) < 1e-7 && sunDir.dot(calmS) > .9999999; if (!calm) { calmP.copy(camera.position); calmQ.copy(camera.quaternion); calmS.copy(sunDir); calmN = 0; } else calmN++;
+  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (!first && i && calmN > 8 && (fr + i * 6) % 12) return; if (first || (calmN > 8 && i) || (QUAL.low ? [0, 1, 0, 2][fr & 3] === i : (i === 0 && (!gfx.lazy || fr & 1)) || fr % (gfx.indoor ? 9 : 3) === i)) l.shadow.needsUpdate = true; });
   renderer.shadowMap.needsUpdate = true;
   U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
   U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : gfx.sunI);
   gfx.preRender?.(dt); gfx.pool?.step(dt);
 
+  // where everything stands is worked out once; the mirrors, shadows and reflections of this frame use the same answer
+  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
   renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, camera);
 
   VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); iVP.value.copy(VP).invert(); camP.value.copy(camera.position); curVP.value.copy(VP); if (first) prevVP.value.copy(VP);
@@ -344,7 +356,7 @@ gfx.render = (dt, now) => {
   moversAfter(); prevVP.value.copy(VP);
   if (FX.bloom) { bloom.render(renderer, null, src, dt, false); }
   finM.uniforms.tCol.value = src.texture; eye += ((gfx.indoor ? gfx.expoIn : gfx.expo) - eye) * (first ? 1 : 1 - Math.exp(-dt * 2.2)); finM.uniforms.exposure.value = eye; pass(finM, null);
-  gfx.probe?.(); updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); first = false;
+  gfx.probe?.(); updateCube(); gfx.postRender?.(dt); renderer.setRenderTarget(null); scene.matrixWorldAutoUpdate = true; first = false;
 };
 gfx.resetHistory = () => { first = true; };
 gfx.programs = () => renderer.info.programs.map(p => p.name + '|' + p.cacheKey);

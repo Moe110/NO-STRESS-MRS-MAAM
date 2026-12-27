@@ -12,7 +12,7 @@ const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 export const A = {}, TEX = {};
 const SURF = ['velour_velvet', 'rough_linen', 'poly_wool_herringbone', 'painted_plaster_wall', 'curly_teddy_natural', 'long_white_tiles', 'marble_01', 'large_floor_tiles_02', 'laminate_floor_02', 'herringbone_parquet', 'decor'];
 const TOWN = ['aerial_grass_rock', 'asphalt_02', 'brick_wall_10', 'clay_roof_tiles_02', 'cobblestone_floor_04', 'concrete_pavers_03', 'grey_roof_tiles_02', 'leafy_grass', 'pavement_02', 'red_brick_03', 'rock_wall_17', 'white_stucco', 'wood_planks_grey', 'yellow_plaster'];
-const FILES = ['island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor', 'porsche_911'];
+const FILES = ['island_tree_02', 'fir_sapling', 'shrub_02', 'shrub_03', 'rock_moss_set_01', 'boulder_01', 'street_lamp_01', 'fire_hydrant', 'modular_street_seating', 'utility_box_01', 'covered_car', 'stone_fire_pit', 'planter_box_01', 'facade', 'f_walk_neutral', 'm_walk_neutral', 'f_idle', 'f_run_neutral', 'f_sit_chair_idle_neutral_01', 'hero', 'decor', 'porsche_911', 'garage'];
 export const PEOPLE = ['Female_Adult_01', 'Male_Adult_02', 'Business_Female_02', 'Male_Adult_06', 'Female_Adult_05', 'Male_Adult_11', 'Female_Adult_09', 'Female_Adult_13', 'Business_Male_02'];
 export async function loadAssets(progress) {
   let n = 0; const all = [...FILES, ...PEOPLE.slice(0, 1)], total = all.length + (SURF.length + TOWN.length) * 3; const K = new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
@@ -23,6 +23,8 @@ export async function loadAssets(progress) {
 }
 // the other townspeople arrive one by one while you already play
 export async function morePeople(max, each) { for (const f of PEOPLE.slice(1, max)) { try { A[f] ??= await L.loadAsync(`assets/models/${f}.glb`); each(f); } catch { /* one neighbour fewer */ } await new Promise(r => setTimeout(r, 250)); } }
+// models that are only fetched when somebody needs them; net.js already tries again, so a failure here means the file is not there
+export async function fetchModel(f) { try { return A[f] ??= await L.loadAsync(`assets/models/${f}.glb`); } catch { return null; } }
 // float geometry in the space of `m`
 export function bake(mesh, m) {
   const g = mesh.geometry, o = new T.BufferGeometry(), n = g.attributes.position.count;

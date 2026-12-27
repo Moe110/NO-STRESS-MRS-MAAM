@@ -1,14 +1,17 @@
 // Player car physics: four spring-damper suspension rays, a low centre of mass, load-dependent tyres with a friction circle, Ackermann steering, speed-sensitive lock.
 // Runs at a fixed 120 Hz whatever the frame rate, then hands the pose to the renderer.
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), G = 9.81, H = 1 / 120;
-const M = 1380, IZ = 1750, IP = 1900, IR = 560, HCG = .36, K = 40000, DAMP = 3600, REST = M * G / 4 / K, WB = 2.44, TR = 1.5, RAD = .327;
+const M0 = 1380, K0 = 40000, REST = M0 * G / 4 / K0;
 const GEAR = [3.1, 2.05, 1.48, 1.12, .9, .74], FINAL = 3.1, IDLE = 850, RED = 7200;
-export const WHEELS = [[TR / 2, WB / 2], [-TR / 2, WB / 2], [TR / 2, -WB / 2], [-TR / 2, -WB / 2]];
 // world.car = the car's box against the town, edge(x, z) = where it cannot drive
 export function vehicle(ground, world, edge) {
   const s = { x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, vy: 0, pitch: 0, roll: 0, yv: 0, pv: 0, rv: 0, v: 0, steer: 0, wheel: [0, 0], comp: [REST, REST, REST, REST], load: [0, 0, 0, 0], spin: [0, 0, 0, 0], slip: 0, rpm: IDLE, gear: 1, throttle: 0, brake: 0, air: 0, hit: 0, gLong: 0, gLat: 0, rem: 0 }; let acc = 0, shift = 0, lastV = 0, lastL = 0; const was = [null, null, null, null], rise = [0, 0, 0, 0]; // how fast the road climbs under each wheel
+  // every car has its own numbers: mass, power (W), pull (N), top speed (m/s), wheelbase, track, wheel radius, half width and length, height of the centre of mass
+  let M, IZ, IP, IR, HCG, K, DAMP, WB, TR, RAD, PW, PULL, TOP, CW, CL, m1, WHEELS, corners;
+  s.setup = ({ m = M0, pw = 172000, pull = 8600, top = 36, wb = 2.44, tr = 1.5, rad = .327, cw = .94, cl = 2.18, hcg = .36, tone = 1 } = {}) => { m1 = m / M0; const q = (wb / 2.44) ** 2; M = m; IZ = 1750 * m1 * q; IP = 1900 * m1 * q; IR = 560 * m1 * (tr / 1.5) ** 2; K = K0 * m1; DAMP = 3600 * m1; HCG = hcg; WB = wb; TR = tr; RAD = rad; PW = pw; PULL = pull; TOP = top; CW = cw; CL = cl; s.tone = tone; WHEELS = [[TR / 2, WB / 2], [-TR / 2, WB / 2], [TR / 2, -WB / 2], [-TR / 2, -WB / 2]]; corners = [[CW, CL], [-CW, CL], [CW, -CL], [-CW, -CL]]; };
+  s.setup();
   // contacts push the body out, take away the speed into the wall, scrape off a little along it and turn the car
-  const CW = .94, CL = 2.18, corners = [[CW, CL], [-CW, CL], [CW, -CL], [-CW, -CL]], out = { nx: 0, nz: 0, d: 0, x: 0, z: 0 };
+  const out = { nx: 0, nz: 0, d: 0, x: 0, z: 0 };
   const rim = () => { const fx = Math.sin(s.h), fz = Math.cos(s.h); let n = 0, ax = 0, az = 0; for (const [a, b] of corners) { const px = fx * b + fz * a, pz = fz * b - fx * a; if (edge(s.x + px, s.z + pz)) { n++; ax += px; az += pz; } } if (!n) return null; const l = Math.hypot(ax, az); if (l < .01) return null; out.nx = -ax / l; out.nz = -az / l; out.d = .04; out.x = s.x + ax / n; out.z = s.z + az / n; return out; };
   function touch(c) { s.x += c.nx * Math.min(c.d, .3); s.z += c.nz * Math.min(c.d, .3); const vn = s.vx * c.nx + s.vz * c.nz; if (vn >= 0) return; s.hit = Math.max(s.hit, -vn); const j = -vn * 1.18; s.vx += c.nx * j; s.vz += c.nz * j; const tx = -c.nz, tz = c.nx, vt = s.vx * tx + s.vz * tz, f = Math.min(Math.abs(vt), j * .12) * Math.sign(vt); s.vx -= tx * f; s.vz -= tz * f; const rx = c.x - s.x, rz = c.z - s.z; s.yv = clamp(s.yv * .7 + clamp((rz * c.nx - rx * c.nz) * j * .09, -1.2, 1.2), -2.4, 2.4); }
   function step(i) {
@@ -19,12 +22,12 @@ export function vehicle(ground, world, edge) {
     // pedals: pressing back while rolling forward brakes, then selects reverse
     let drive = 0, brake = 0; const want = i.go; if (want > 0) { if (vf < -.6) brake = want; else drive = want; } else if (want < 0) { if (vf > .6) brake = -want; else drive = want; } s.throttle += (Math.abs(drive) - s.throttle) * H * 9; s.brake = brake;
     if (drive < 0) s.gear = -1; else if (s.gear < 1) s.gear = 1; const gr = s.gear < 0 ? 3.2 : GEAR[s.gear - 1], wr = sp / RAD * 9.549 * gr * FINAL, rpmT = Math.max(IDLE + s.throttle * 1400 * clamp(1 - sp / 6, 0, 1), wr); s.rpm += (Math.min(rpmT, RED) - s.rpm) * H * 11; shift -= H; if (shift < 0 && s.gear > 0) { if (s.rpm > 6300 && s.gear < 6) { s.gear++; shift = .45; } else if (wr < 2500 && s.gear > 1) { s.gear--; shift = .3; } }
-    const power = shift > .3 ? .25 : 1; let F = drive * Math.min(8600, 172000 / Math.max(sp, 5)) * power; if (vf > 36 && drive > 0) F = 0; if (vf < -9 && drive < 0) F = 0;
+    const power = shift > .3 ? .25 : 1; let F = drive * Math.min(PULL, PW / Math.max(sp, 5)) * power; if (vf > TOP && drive > 0) F = 0; if (vf < -9 && drive < 0) F = 0;
     let sumF = 0, tp = 0, tr = 0, bf = 0, bl = 0, ty = 0, slide = 0, onG = 0;
-    for (let w = 0; w < 4; w++) { const [wx, wz] = WHEELS[w], px = s.x + fx * wz + lx * wx, pz = s.z + fz * wz + lz * wx, gy = ground(px, pz), yc = s.y + wz * Math.sin(s.pitch) + wx * Math.sin(s.roll), yv = s.vy + wz * s.pv + wx * s.rv, c = REST + gy - yc; rise[w] += (clamp((gy - (was[w] ?? gy)) / H, -4, 4) - rise[w]) * .25; was[w] = gy; let N = c > 0 ? K * c - DAMP * (yv - rise[w]) : 0; N = clamp(N, 0, 15000); s.comp[w] += (clamp(c, -.12, .24) - s.comp[w]) * .5; s.load[w] = N; sumF += N; tp += N * wz; tr += N * wx; if (N > 0) onG++;
+    for (let w = 0; w < 4; w++) { const [wx, wz] = WHEELS[w], px = s.x + fx * wz + lx * wx, pz = s.z + fz * wz + lz * wx, gy = ground(px, pz), yc = s.y + wz * Math.sin(s.pitch) + wx * Math.sin(s.roll), yv = s.vy + wz * s.pv + wx * s.rv, c = REST + gy - yc; rise[w] += (clamp((gy - (was[w] ?? gy)) / H, -4, 4) - rise[w]) * .25; was[w] = gy; let N = c > 0 ? K * c - DAMP * (yv - rise[w]) : 0; N = clamp(N, 0, 15000 * m1); s.comp[w] += (clamp(c, -.12, .24) - s.comp[w]) * .5; s.load[w] = N; sumF += N; tp += N * wz; tr += N * wx; if (N > 0) onG++;
       const d = w < 2 ? s.wheel[w] : 0, cd = Math.cos(d), sd = Math.sin(d), pf = vf - s.yv * wx, pl = vl + s.yv * wz, u = pf * cd + pl * sd, l = pl * cd - pf * sd, rear = w > 1;
-      let long = rear ? F / 2 : 0; const hb = rear && i.hand ? 1 : 0, bk = brake * (rear ? 2600 : 4200) + hb * 5200 + (drive ? 0 : 130); long -= Math.sign(u) * Math.min(bk, Math.abs(u) * M / 4 / H * .5);
-      let lat = -l * M / 4 / H * .3; const mu = (rear ? 1.32 : 1.24) * (hb ? .62 : 1) * (i.grip ?? 1) * (1 - Math.max(0, N - 5200) / 60000), max = mu * N, f = Math.hypot(long, lat); if (f > max) { const k = max / (f || 1); slide = Math.max(slide, Math.min(1, Math.hypot(l, hb ? u * .3 : 0) / 3.2)); long *= k; lat *= k; }
+      let long = rear ? F / 2 : 0; const hb = rear && i.hand ? 1 : 0, bk = (brake * (rear ? 2600 : 4200) + hb * 5200 + (drive ? 0 : 130)) * m1; long -= Math.sign(u) * Math.min(bk, Math.abs(u) * M / 4 / H * .5);
+      let lat = -l * M / 4 / H * .3; const mu = (rear ? 1.32 : 1.24) * (hb ? .62 : 1) * (i.grip ?? 1) * (1 - Math.max(0, N / m1 - 5200) / 60000), max = mu * N, f = Math.hypot(long, lat); if (f > max) { const k = max / (f || 1); slide = Math.max(slide, Math.min(1, Math.hypot(l, hb ? u * .3 : 0) / 3.2)); long *= k; lat *= k; }
       const a = long * cd - lat * sd, b = long * sd + lat * cd; bf += a; bl += b; ty += b * wz - a * wx; s.spin[w] += (hb && sp > 1 ? 0 : u) / RAD * H; }
     s.slip += (slide * (sp > 2 ? 1 : 0) - s.slip) * H * 14; s.air = onG ? 0 : s.air + H; bf -= Math.sign(vf) * (.55 * vf * vf + 90 * Math.min(1, sp));
     const af = bf / M, al = bl / M; s.gLong += (af / G - s.gLong) * H * 10; s.gLat += (al / G - s.gLat) * H * 10; s.vx += (fx * af + lx * al) * H; s.vz += (fz * af + lz * al) * H; s.yv += ty / IZ * H; s.yv *= 1 - .6 * H;
@@ -38,5 +41,5 @@ export function vehicle(ground, world, edge) {
   s.update = (dt, input) => { acc = Math.min(acc + dt, .1); while (acc >= H) { acc -= H; step(input); } s.rem = acc; };
   s.place = (x, z, h) => { was.fill(null); rise.fill(0); Object.assign(s, { x, z, h, vx: 0, vz: 0, vy: 0, y: ground(x, z), pitch: 0, roll: 0, yv: 0, pv: 0, rv: 0, v: 0, steer: 0 }); };
   s.bump = (dx, dz, k) => { s.vx += dx * k; s.vz += dz * k; };
-  s.radius = RAD; s.rest = REST; s.topOut = () => { lastV = lastL = 0; }; return s;
+  s.rest = REST; s.topOut = () => { lastV = lastL = 0; }; return s;
 }

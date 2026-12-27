@@ -11,9 +11,11 @@ import { talking } from './bubbles.js';
 import { updatePuffs } from './puffs.js';
 import { makeGrid } from './seagrid.js';
 import { SEA, FOG, TOP, repaint, makeDome, makeBubbles, helmet, shadows, curtain } from './seakit.js';
+import { seaTexture, bakedLight, dropTexture } from './sealook.js';
 import { makeLife } from './sealife.js';
 import { makeBoat } from './seaboat.js';
-import { blubs, boing, land, rise, deep } from './seasound.js';
+import { blubs, boing, land, rise, deep, moment } from './seasound.js';
+import { bubble } from './bubbles.js';
 
 const R = Math.random, PI = Math.PI, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), OZ = 3000, UPY = [0, 15.4 * .42, 34.35 * .42];
 // file, name on screen, where she starts (x, z, heading), storeys: [height, x0, z0, x1, z1, cell, start], ceiling, camera distance
@@ -23,20 +25,20 @@ const ZONES = {
   diner: { f: 'sea_diner', name: 'The Krusty Krab', at: [16.5, -26, PI], dist: 5.6, dry: 1, top: 7, floors: [[0, 0, -46, 32, -14, .16]] },
   house: { f: 'sea_house', name: 'SpongeBob\'s house', at: [1.6, 2.6, -PI / 2], dist: 4.6, dry: 1, top: 4.7, floors: [[UPY[0], -14, -15, 9, 9, .12, [1, 3]], [UPY[1], -14, -15, 9, 9, .12, [-7, -9]], [UPY[2], -14, -15, 9, 9, .12, [-2, -2]]] },
 };
-const L = new GLTFLoader(), files = {}; const file = n => files[n] ??= L.loadAsync('assets/models/' + n + '.glb').then(g => { repaint(g.scene); return g; }).catch(e => { delete files[n]; throw e; });
+const L = new GLTFLoader(), files = {}; const file = n => files[n] ??= L.loadAsync('assets/models/' + n + '.glb').then(g => { repaint(g.scene, n); return g; }).catch(e => { delete files[n]; throw e; });
 const texOf = m => { const l = []; for (const k in m) if (m[k]?.isTexture) l.push(m[k]); if (m.uniforms) for (const k in m.uniforms) if (m.uniforms[k]?.value?.isTexture) l.push(m.uniforms[k].value); return l; };
 const scrap = root => root.traverse(o => { if (!o.geometry) return; o.geometry.dispose(); o.dispose?.(); o.skeleton?.dispose?.(); for (const m of [o.material].flat()) { for (const t of texOf(m)) { t.dispose(); t.source?.data?.close?.(); } m.dispose(); } });
 
 export function makeSea(G) {
-  const { P, me, say } = G; let on = false, busy = false, zone = null, zid = '', grids = [], root = null, attic = null, oldSky = null, rays = 0, dome, bub, shad, life, hum = 6; const pals = [], items = [], S = { items, on: () => on, get id() { return zid; }, get root() { return root; }, get bub() { return bub; }, get shad() { return shad; }, get grid() { return grid(P.y); }, OZ, UPY, file, pals, beside: (o, i) => beside(o, i) }, boat = S.boat = makeBoat(G, S);
+  const { P, me, say } = G; let on = false, busy = false, zone = null, zid = '', grids = [], root = null, attic = null, oldSky = null, rays = 0, dome, bub, shad, life, hum = 6; const pals = [], items = [], S = { items, on: () => on, get id() { return zid; }, get root() { return root; }, get bub() { return bub; }, get shad() { return shad; }, get life() { return life; }, get grid() { return grid(P.y); }, OZ, UPY, file, pals, beside: (o, i) => beside(o, i) }, boat = S.boat = makeBoat(G, S);
   const grid = (y = 0) => { let b = grids[0]; for (const g of grids) if (g.o.y !== undefined && g.o.y <= y + 1) b = g; return b; };
   /* ---------- what the game asks about the place ---------- */
   const away = S.away = { items, get dist() { return boat.on ? 9.2 : zone.dist; }, get ride() { return boat.on; }, get rush() { return Math.abs(boat.b.v); }, get quat() { return boat.quat; }, drive: dt => boat.drive(dt), out: () => boat.out(true), call: () => boat.call(), get near() { return zone.dry ? .9 : 2.3; }, name: () => (zid === 'house' ? ['SpongeBob\'s house', 'The bedroom upstairs', 'The library'][grids.indexOf(grid(P.y))] : zone.name),
     ground: (x, z, y) => grid(y).ground(x, z - OZ), edge: (x, z, y) => grid(y).edge(x, z - OZ), clear: (x, y, z, dx, dy, dz, far) => { let d = grid(P.y).clear(x, y, z - OZ, dx, dy, dz, far); if (zone.top && dy > 0) d = Math.min(d, Math.max(.5, (grid(P.y).o.y + zone.top - y) / dy)); return d; }, get move() { return zone.dry ? null : move; }, frame, home: () => leave(), menu: () => life.menu(), mini, key: k => life.key?.(k) };
 
   // her steps out in the open: she slips round a building instead of stopping at it, and swims up over anything too high to step on
-  const way = { side: 1, t: 0 }; function move(q, dx, dz, dt, want = Math.atan2(dx, dz)) { // want: where the player points, which is not yet where she faces
-    const d = Math.hypot(dx, dz), g = grid(q.y), x = q.x, z = q.z - OZ; if (g.edge(x, z) && g.room(x, z) < .3) { const f = g.free(x, z); q.x = f[0]; q.z = f[1] + OZ; return d; } const open = g.room(x + dx, z + dz) >= .6, [X, Z, h, hit] = g.slide(x, z, open ? Math.atan2(dx, dz) : want, d, .6, way, dt); if (hit) q.h = h;
+  let ouch = -99; const way = { side: 1, t: 0 }; function move(q, dx, dz, dt, want = Math.atan2(dx, dz)) { // want: where the player points, which is not yet where she faces
+    const d = Math.hypot(dx, dz), g = grid(q.y), x = q.x, z = q.z - OZ; if (g.edge(x, z) && g.room(x, z) < .3) { const f = g.free(x, z); q.x = f[0]; q.z = f[1] + OZ; return d; } const open = g.room(x + dx, z + dz) >= .6, [X, Z, h, hit] = g.slide(x, z, open ? Math.atan2(dx, dz) : want, d, .6, way, dt); if (hit) q.h = h; if (hit > .93 && q.v > 3.4 && gfx.t - ouch > 14) { ouch = gfx.t; q.v = 0; moment('leg'); me.express('oops', 2); bubble('her', ['my leg! who parked a building here', 'ow. that was solid', 'my leg! I am fine. my pride is not'][R() * 3 | 0], v => v.set(P.x, P.y + 1.98, P.z), { cls: 'pop', life: 3 }); bub.burst(q.x, q.y + 1, q.z, 14, .5); }
     if (Math.max(g.ground(X, Z), g.ground(X + Math.sin(h) * .2, Z + Math.cos(h) * .2)) > q.y + .4) { q.vy = Math.max(q.vy, 3.4); return d; } q.x = X; q.z = Z + OZ; return d;
   }
 
@@ -56,28 +58,28 @@ export function makeSea(G) {
   function measure() { const o = zone; root.updateMatrixWorld(true); const pick = f => { const l = []; for (const n of root.children) if (f(n.name)) n.traverse(m => { if (!m.isMesh) return; const p = m.geometry.attributes.position, q = m.matrixWorld.elements.slice(); q[14] -= OZ; l.push([p.array.length === p.count * 3 ? p.array : flat(p), m.geometry.index.array, q]); }); return l; }; const flat = p => { const a = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { a[i * 3] = p.getX(i); a[i * 3 + 1] = p.getY(i); a[i * 3 + 2] = p.getZ(i); } return a; }, town = zid === 'town', floor = pick(n => (town ? /ground|plat/.test(n) : true)), solid = pick(n => (town ? !/ground|plat/.test(n) : n !== 'doors'));
     grids = o.floors.map(([y, x0, z0, x1, z1, cell, s]) => makeGrid({ floor, solid }, { y, x0, z0, x1, z1, cell, starts: [s || o.at], ...(town ? { only: SOLID, climb: 1e3 } : {}) })); }
   async function open(id, at) {
-    const g = await file(ZONES[id].f); boat.leave(); if (root) { life.clear(); scene.remove(root); scrap(root); delete files[zone.f]; } zone = ZONES[id]; zid = id; root = g.scene; root.position.z = OZ; root.updateMatrixWorld(true); root.traverse(o => { o.matrixAutoUpdate = false; if (id === 'diner' && o.material?.name === 'mat7') o.material.color.setRGB(2.3, 1.9, 2.1); /* the floor boards are nearly black in the file */ }); scene.add(root); measure(); items.length = 0; await life.fill(id); if (id === 'town') { await Promise.race([boat.load().catch(e => console.error(e)), new Promise(r => setTimeout(r, 7000))]); boat.enter(); if (!boat.g) boat.load().then(() => { if (on && zid === 'town' && !boat.g?.parent) boat.enter(); }).catch(() => {}); } deep(true, zone.dry);
-    const [x, z, h] = at || zone.at, q = grids[0].free(x, z); P.x = q[0]; P.z = q[1] + OZ; P.y = grids[0].ground(q[0], q[1]); P.h = h; P.v = P.vy = 0; G.camYaw = h + PI; G.camPitch = zone.dry ? .22 : .26; G.auto = null; dome.userData.update(P.x, P.z, !zone.dry); pals.forEach((o, i) => beside(o, i)); SEA.caus.value = zone.dry ? .35 : 1; SEA.lit.value.setRGB(1.3, 1.26, 1.16).multiplyScalar(zone.dry ? 1.22 : 1); SEA.dim.value.setRGB(.56, .74, .86).multiplyScalar(zone.dry ? 1.35 : 1);
+    seaTexture(); const [g] = await Promise.all([file(ZONES[id].f), bakedLight(id)]); boat.leave(); if (root) { life.clear(); scene.remove(root); scrap(root); delete files[zone.f]; } zone = ZONES[id]; zid = id; root = g.scene; root.position.z = OZ; root.updateMatrixWorld(true); root.traverse(o => { o.matrixAutoUpdate = false; if (id === 'diner' && o.material?.name === 'mat7') o.material.color.setRGB(2.3, 1.9, 2.1); /* the floor boards are nearly black in the file */ }); scene.add(root); measure(); items.length = 0; await life.fill(id); if (id === 'town') { await Promise.race([boat.load().catch(e => console.error(e)), new Promise(r => setTimeout(r, 7000))]); boat.enter(); if (!boat.g) boat.load().then(() => { if (on && zid === 'town' && !boat.g?.parent) boat.enter(); }).catch(() => {}); } deep(true, zone.dry);
+    const [x, z, h] = at || zone.at, q = grids[0].free(x, z); P.x = q[0]; P.z = q[1] + OZ; P.y = grids[0].ground(q[0], q[1]); P.h = h; P.v = P.vy = 0; G.camYaw = h + PI; G.camPitch = zone.dry ? .22 : .26; G.auto = null; pals.forEach((o, i) => beside(o, i)); SEA.caus.value = zone.dry ? .35 : 1; SEA.lit.value.setRGB(1.3, 1.26, 1.16).multiplyScalar(zone.dry ? 1.22 : 1); SEA.dim.value.setRGB(.56, .74, .86).multiplyScalar(zone.dry ? 1.35 : 1);
     // every new shader is made while the bubbles cover the screen
-    scene.traverse(o => { const m = o.material; if (m?.transparent && m.side === T.DoubleSide) m.forceSinglePass = true; }); const hid = []; scene.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const all = renderer.compileAsync(scene, camera); hid.forEach(o => { o.visible = false; }); await Promise.race([all, new Promise(r => setTimeout(r, 12000))]);
+const hero = gfx.hero; gfx.hero = null; /* the cars and their mirrors stay at home */ const all = gfx.compile(); gfx.hero = hero; scene.traverse(o => { if (o.material?.map?.image) renderer.initTexture(o.material.map); }); await Promise.race([all, new Promise(r => setTimeout(r, 12000))]);
   }
   const tick = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   // walk through a door down there: only one place is in memory at a time
-  async function go(id, at) { if (busy) return; busy = true; boat.out(true); G.lock = true; G.closeAll(); pops(); if (G.sitting) G.stand(); try { await curtain(async () => { await open(id, at); await tick(3); }, ZONES[id].name); say(id === 'town' ? 'back outside, where the bubbles are' : away.name()); } catch (e) { console.error(e); say('the way is blocked by a very stubborn bubble. try again in a moment'); } G.lock = false; busy = false; }
+  async function go(id, at) { if (busy) return; busy = true; boat.out(true); G.lock = true; G.closeAll(); pops(); if (G.sitting) G.stand(); try { setTimeout(() => moment('card'), 1050); await curtain(async () => { await open(id, at); await tick(3); }, ZONES[id].name, CARDS[card++ % CARDS.length]); say(id === 'town' ? 'back outside, where the bubbles are' : away.name()); } catch (e) { console.error(e); say('the way is blocked by a very stubborn bubble. try again in a moment'); } G.lock = false; busy = false; }
   // up and down inside the house
   function floor(i, x, z) { G.fade(() => { const g = grids[i], q = g.free(x, z); P.x = q[0]; P.z = q[1] + OZ; P.y = g.o.y; P.v = P.vy = 0; pals.forEach((o, k) => beside(o, k)); }, 350); }
-  const pops = () => { blubs(11, .07); noise(1.1, .1, 300, 900, .8); };
+  const pops = () => { blubs(6, .05); noise(1.1, .1, 300, 900, .8); moment('enter'); }, CARDS = ['A few bubbles later', 'One long nap later', 'Two thousand bubbles later', 'Much, much later', 'Exactly one sandwich later', 'Later, with more sand', 'Many tiny steps later', 'Eventually']; let card = Math.floor(R() * 8);
 
   /* ---------- there and back ---------- */
   async function enter() {
     if (on || busy) return; if (G.driving) G.exitCar(); if (G.sitting) G.stand(); busy = true; G.lock = true; G.closeAll(); pops(); const back = [P.x, P.y, P.z, P.h]; let ok = true;
     try { await curtain(async tell => {
-      try { const first = file('sea_town'); await first; } catch (e) { ok = false; console.error(e); tell('no signal down there'); await new Promise(r => setTimeout(r, 900)); return; }
+      try { seaTexture(); await Promise.all([file('sea_town'), bakedLight('town')]); } catch (e) { ok = false; console.error(e); tell('no signal down there'); await new Promise(r => setTimeout(r, 900)); return; }
       dome ??= makeDome(); bub ??= makeBubbles(); shad ??= shadows(48); life ??= makeLife(G, S, { go, floor, leave }); detach(); scene.add(dome, bub.g, shad.m); on = true; S.back = back; seaLight(true); P.y = 0; P.z = OZ; G.stopClimb(); hats(); call(); G.away = away; document.body.classList.add('sea'); tell('Mind the bubbles'); await open('town'); await tick(4);
     }, 'Hold your breath'); } catch (e) { console.error(e); if (on) { surface(); } ok = false; }
     G.lock = false; busy = false; if (ok) { life.hello(); } else say('the sea is out of reach right now. check the connection and try again');
   }
-  function surface() { boat.leave(); boat.end(); deep(false); life?.clear(); G.away = null; on = false; document.body.classList.remove('sea'); for (const p of pals) p.off(); pals.length = 0; hat?.removeFromParent(); hat && scrapHat(hat); hat = null; for (const o of [root, dome, bub?.g, shad?.m]) if (o) scene.remove(o); if (root) { scrap(root); root = null; } life?.end(); for (const k in files) { files[k].then(g => scrap(g.scene)).catch(() => {}); delete files[k]; } for (const o of [dome, bub?.g, shad?.m]) if (o) scrap(o); dome = bub = shad = null; attach(); seaLight(false); const [x, y, z, h] = S.back; P.x = x; P.y = y; P.z = z; P.h = h; P.v = P.vy = 0; G.camYaw = h + PI; items.length = 0; me.pose = ''; }
+  function surface() { boat.leave(); boat.end(); deep(false); life?.clear(); G.away = null; on = false; document.body.classList.remove('sea'); for (const p of pals) p.off(); pals.length = 0; hat?.removeFromParent(); hat && scrapHat(hat); hat = null; for (const o of [root, dome, bub?.g, shad?.m]) if (o) scene.remove(o); if (root) { scrap(root); root = null; } life?.end(); for (const k in files) { files[k].then(g => scrap(g.scene)).catch(() => {}); delete files[k]; } for (const o of [dome, bub?.g, shad?.m]) if (o) scrap(o); dome = bub = shad = null; dropTexture(); attach(); seaLight(false); const [x, y, z, h] = S.back; P.x = x; P.y = y; P.z = z; P.h = h; P.v = P.vy = 0; G.camYaw = h + PI; items.length = 0; me.pose = ''; }
   async function leave() { if (!on || busy) return; busy = true; G.lock = true; boat.out(true); G.closeAll(); pops(); if (G.sitting) G.stand(); await curtain(async () => { surface(); await tick(8); }, 'Home, one bubble at a time'); G.lock = false; busy = false; keep(); say('back on dry land. your hair is, somehow, perfect'); }
 
   /* ---------- who comes along ---------- */
@@ -102,12 +104,12 @@ export function makeSea(G) {
   /* ---------- every frame ---------- */
   let puff = 0, wasAir = false, gurg = 0;
   function frame(dt, t) {
-    SEA.t.value = gfx.t; U.uRain.value = 0; rainSound(0, true); gfx.indoor = false; gfx.up = false; gfx.lvl = undefined; listen(P.x, P.y + 1.4, P.z, G.camYaw + PI, .3); shad.begin(); const g = grid(P.y), gy = g.ground(P.x, P.z - OZ);
+    SEA.t.value = gfx.t; U.uRain.value = 0; rainSound(0, true); gfx.indoor = false; gfx.up = false; gfx.lvl = undefined; listen(P.x, P.y + 1.4, P.z, G.camYaw + PI, .3); SEA.me.value.set(P.x, P.y, P.z); shad.begin(); const g = grid(P.y), gy = g.ground(P.x, P.z - OZ);
     if (hat) put(hat, me.B.Head, .1, .025, P.h); if (!boat.on) shad.add(P.x, gy, P.z, clamp(.44 - (P.y - gy) * .09, .14, .44));
     // bubbles: a slow stream from the helmet, a flurry behind a run, a burst on a jump
     puff -= dt * (1 + P.v * 1.6); if (puff < 0 && hat) { puff = .42 + R() * .5; bub.add(hat.position.x, hat.position.y + .2, hat.position.z, .014 + R() * .026, .65, 2.8); if (P.v > 1.6) bub.add(P.x - Math.sin(P.h) * .2, P.y + .1 + R() * .5, P.z - Math.cos(P.h) * .2, .012 + R() * .03, .5, 1.8, -Math.sin(P.h) * .5, -Math.cos(P.h) * .5); } const air = !boat.on && P.y > gy + .06, up = air && P.vy > 3; if (up && (gurg -= dt) < 0) { gurg = .28; if (wasAir) rise(); bub.burst(P.x, P.y, P.z, 4, .3); } if (air && !wasAir && P.vy > 1) { bub.burst(P.x, P.y + .1, P.z, 16, .5); boing(); } if (!air && wasAir && !boat.on) land(); if (air && R() < dt * 16) bub.add(P.x + (R() - .5) * .3, P.y + R() * .5, P.z + (R() - .5) * .3, .012 + R() * .025, .35, 1.7); wasAir = air;
     if ((hum -= dt) < 0) { hum = 5 + R() * 9; blubs(2 + (R() * 3 | 0), .02); }
-    follow(dt); boat.still(dt); life.update(dt, t, talking); shad.end(); bub.update(dt, zone.dry); dome.userData.update(camera.position.x, camera.position.z, !zone.dry); updatePuffs(dt);
+    follow(dt); boat.still(dt); life.update(dt, t, talking); shad.end(); bub.update(dt, zone.dry); updatePuffs(dt);
   }
   /* ---------- the small round map ---------- */
   let pic = null, pid = ''; function mini(g, W) { const m = grid(P.y); if (pid !== zid + grids.indexOf(m)) { pid = zid + grids.indexOf(m); pic ??= document.createElement('canvas'); pic.width = m.nx; pic.height = m.nz; const x = pic.getContext('2d'), d = x.createImageData(m.nx, m.nz); for (let i = 0; i < m.nx * m.nz; i++) { const ok = m.ok[i], h = clamp((m.hgt[i] + 3) * 5, 0, 60), c = m.wall[i] ? [246, 214, 150] : ok ? [120 + h, 190 + h * .7, 190 + h * .5] : [34, 104, 128]; d.data.set([...c, 255], i * 4); } x.putImageData(d, 0, 0); }

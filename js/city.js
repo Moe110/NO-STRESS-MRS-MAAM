@@ -6,6 +6,7 @@ import { scene, gfx, vLight } from './gfx.js';
 import { addWater } from './water.js';
 import { CAPE, onCape, capeY, capeOk, roadD } from './cape.js';
 import { chunks } from './house.js';
+import { garY, GAR } from './garplan.js';
 import { A, parts, node, prop, scatter, instance, defineKinds } from './assets.js';
 
 const qs = new URLSearchParams(location.search);
@@ -24,7 +25,7 @@ export const decks = [], solids = [], deckAt = (x, z, y) => { for (const d of de
 export const PLAN = { '0,0': 'square', '-80,0': 'drive', '80,0': 'lane', '160,0': 'trucks', '0,1': 'park', '80,1': 'mall', '160,1': 'avenue', '80,2': 'towers', '160,2': 'avenue', '-80,1': 'flats' }, SUBURB = -200;
 export const LIM = { x0: -374, x: 214, z: 404 };
 export { onCape, capeOk };
-export const groundY = (x, z) => { if (x > X1 && z > CAPE.z0) return onCape(x, z) ? capeY(x, z) : 0; if (x > X1 && z > SEA.z0 && z < SEA.z1) return x < 214 ? CURB : onPier(x, z) ? CURB + (PIER.y - CURB) * Math.min(1, (x - 214) / 9) : sandY(x, z); if (z < Z0 || z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
+export const groundY = (x, z) => { if (x > X1 && z > CAPE.z0) return onCape(x, z) ? capeY(x, z) : 0; if (x > X1 && z > SEA.z0 && z < SEA.z1) return x < 214 ? CURB : onPier(x, z) ? CURB + (PIER.y - CURB) * Math.min(1, (x - 214) / 9) : sandY(x, z); if (z < Z0) return garY(x, z); if (z > Z1 || x < X0 || x > X1) return 0; for (const r of RXs) if (Math.abs(x - r) < HW) return 0; for (const r of RZs) if (Math.abs(z - r) < HW) return 0; return CURB; };
 
 /* ---- green mask used for grass blades and the minimap ---- */
 const MS = 2, MX = -390, MZ = 12, MW = 740 * MS, MH = 400 * MS; const mask = new Uint8Array(MW * MH).fill(1);
@@ -138,7 +139,7 @@ export function buildCity(colliders) {
     for (const x of RXs) for (let j = 0; j < RZs.length - 1; j++) for (let z = RZs[j] + 11; z < RZs[j + 1] - 10; z += 5) g.flat(M.yel, x - .07, z, x + .07, z + 2.4, .008);
     for (const z of RZs) for (let i = 0; i < RXs.length - 1; i++) for (let x = RXs[i] + 11; x < RXs[i + 1] - 10; x += 5) g.flat(M.yel, x, z - .07, x + 2.4, z + .07, .008);
     for (const x of RXs) for (const z of RZs) for (const s of [-1, 1]) for (let k = -4.6; k <= 4.7; k += 1.15) { if (z + s * 8 > Z0 && z + s * 8 < Z1) g.flat(M.mark, x + k - .3, z + s * 8 - 1.2, x + k + .3, z + s * 8 + 1.2, .008); if (x + s * 8 > X0 && x + s * 8 < X1) g.flat(M.mark, x + s * 8 - 1.2, z + k - .3, x + s * 8 + 1.2, z + k + .3, .008); }
-    g.flat(M.cobble, -1.3, 14.4, 1.3, 24, .0); g.flat(M.paver, 3.8, 14.4, 9.2, 24, .0); g.build(); paint(-1.4, 12, 1.4, 24); paint(3.6, 12, 9.4, 24); paint(X0 - 20, 12, 230, 14.6); }
+    g.flat(M.cobble, -1.3, 14.4, 1.3, 24, .0); g.flat(M.paver, 3.8, 14.4, 9.2, 24, .0); g.build(); paint(-1.4, 12, 1.4, 24); paint(3.6, 12, 9.4, 24); paint(GAR.x0 - .8, 12, GAR.x1 + .8, 18); paint(GAR.cx - GAR.door - .4, 12, GAR.cx + GAR.door + .4, 24); paint(X0 - 20, 12, 230, 14.6); }
   for (const x of RXs) paint(x - HW, Z0, x + HW, Z1); for (const z of RZs) paint(X0, z - HW, X1, z + HW); paint(X1 - .2, 12, 350, 196); for (let x = 206; x < 350; x += 1) for (let z = 196; z < 412; z += 1) if (roadD(x, z) < 6.2 || capeY(x, z) < -.2 || capeY(x, z) > 1 && !capeOk(x, z)) paint(x, z, x + 1, z + 1);
 
   /* ---- blocks ---- */

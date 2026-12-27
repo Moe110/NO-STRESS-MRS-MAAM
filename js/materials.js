@@ -2,6 +2,7 @@ import { pause } from './net.js';
 // Material extensions: cascaded shadows on everything, plus parallax occlusion
 // mapping, metallic-flake clearcoat paint and translucent leaves.
 import * as T3 from 'three';
+import { GAR } from './garplan.js';
 
 export const CASCADES = 3;
 export const U = {
@@ -19,6 +20,7 @@ export const U = {
   uCut: { value: new T3.Vector4(0, 0, 0, 0) }, // player position, w = how open the cut-away is
   uWet: { value: null }, uCau: { value: null }, uCauOn: { value: 0 }, uSunW: { value: new T3.Vector3(0, 1, 0) }, uSunC: { value: new T3.Color() }, uTime: { value: 0 },
   uSeaA: { value: new T3.Vector3() }, uSeaAC: { value: new T3.Color(0) }, uSeaB: { value: new T3.Vector3() }, uSeaN: { value: 1 }, uSeaBC: { value: new T3.Color(0) }, // bright things mirrored in the sea: a firework and the wheel
+  uGarL: { value: new T3.Vector3( 3, 3, 3 ) }, uGarD: { value: new T3.Vector3() }, // the garage: its lamps and the daylight at the door
   uRain: { value: 0 }, uCar: { value: new T3.Matrix4() }, // how wet it is outside; world -> car space for the drops on its glass
 };
 // the terrace pool of the mansion: base = the deck around it, y = the water line
@@ -29,12 +31,19 @@ const wanted = (() => { try { return new URLSearchParams(location.search).get('q
 export const QUAL = { low: wanted === 'low' || (wanted === 'auto' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) };
 const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const WORLD = /* glsl */`
-uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL;
+uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL, uGarL, uGarD;
 vec3 gWP; float gWet = 0.0, gUnder = 0.0, gPud = 0.0;
 float wHash( vec2 p ){ return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float wNoise( vec2 p ){ vec2 i = floor( p ), u = fract( p ); u = u * u * ( 3.0 - 2.0 * u ); return mix( mix( wHash( i ), wHash( i + vec2( 1, 0 ) ), u.x ), mix( wHash( i + vec2( 0, 1 ) ), wHash( i + 1.0 ), u.x ), u.y ); }
 bool inUp( vec3 p ){ return abs( p.x ) < 22.22 && p.z > - 13.1 && p.z < 5.22 && p.y > 3.2 && p.y < 11.2; }
-  bool indoors( vec3 p ){ return inUp( p ); }
+  bool inGar( vec3 p ){ return p.x > ${f1(GAR.x0 - .05)} && p.x < ${f1(GAR.x1 + .05)} && p.z > ${f1(GAR.z0 - .05)} && p.z < ${f1(GAR.z1 + .02)} && p.y < ${f1(GAR.h + .5)}; }
+  bool indoors( vec3 p ){ return inUp( p ) || inGar( p ); }
+  // what a shiny thing in the garage mirrors: three hanging light tubes, dark ceiling, concrete, and the open door
+  vec3 garR( vec3 p, vec3 R, float r, vec3 sky ){ vec3 A = vec3( ${f1(GAR.x0)}, 0.0, ${f1(GAR.z0)} ), B = vec3( ${f1(GAR.x1)}, ${f1(GAR.h)}, ${f1(GAR.z1)} ), m = max( ( A - p ) / R, ( B - p ) / R ); float t = min( min( m.x, m.y ), m.z ); vec3 q = p + R * max( t, 0.0 );
+    float up = smoothstep( ${f1(GAR.h - .4)}, ${f1(GAR.h - .1)}, q.y ), dn = smoothstep( 0.4, 0.05, q.y ); vec3 c = uGarL * mix( mix( 0.12, 0.17, dn ), 0.05, up );
+    float dr = smoothstep( 0.4 + r * 3.0, - 0.1 - r * 3.0, abs( q.x - ${f1(GAR.cx)} ) - ${f1(GAR.door)} ) * smoothstep( ${f1(GAR.dh + .2)}, ${f1(GAR.dh - .3)}, q.y ) * smoothstep( ${f1(GAR.z1 - .4)}, ${f1(GAR.z1 - .05)}, q.z ); c = mix( c, mix( vec3( dot( sky, vec3( 0.33 ) ) ), sky, 0.4 ) * 0.6, dr );
+    if ( R.y > 0.01 ) { float h = ( 3.45 - p.y ) / R.y; if ( h > 0.0 ) { vec3 s = p + R * h; float w = 0.13, b = 0.03 + h * r * 0.9, x = min( abs( s.x - ${f1(GAR.cx)} ), abs( abs( s.x - ${f1(GAR.cx)} ) - 8.7 ) ); c += uGarL * 7.0 * ( w / ( w + b * 0.8 ) ) * smoothstep( w + b, max( w - b, 0.0 ), x ) * smoothstep( 15.6, 14.6, abs( s.z - 1.0 ) ); } }
+    return c; }
   vec3 upE( vec3 p, vec3 n ){ // daylight fades away from the tall windows, lamps and coves fill the rest
     float w = exp( - max( 5.0 - p.z, 0.0 ) / 6.0 ) * ( 0.62 + 0.38 * n.z ) + 0.55 * exp( - max( 22.0 - abs( p.x ), 0.0 ) / 4.5 ) * ( 0.65 + 0.35 * n.x * sign( p.x ) ); float hall = abs( p.x ) < 6.0 ? 1.25 : 1.0;
     return uUpD * hall * ( 0.3 + 0.06 * n.y + w ) + uUpL * ( 0.78 + 0.16 * n.y + 0.06 * abs( n.x ) ); }
@@ -78,6 +87,16 @@ const GI = planar => /* glsl */`
     }
     #ifdef USE_CLEARCOAT
     clearcoatRadiance = min( clearcoatRadiance, radiance + 0.2 );
+    #endif
+    #endif
+  }
+  if ( inGar( gWP ) ) {
+    vec3 wn = normalize( normal * mat3( viewMatrix ) ); float dz = max( ${f1(GAR.z1)} - gWP.z, 0.0 ), dx = max( abs( gWP.x - ${f1(GAR.cx)} ) - ${f1(GAR.door)}, 0.0 );
+    irradiance = uGarL * ( 0.62 + 0.38 * wn.y + 0.1 * abs( wn.x ) ) * ( 0.82 + 0.18 * smoothstep( 0.0, 1.2, gWP.y ) ) + uGarD * exp( - dz / 5.5 - dx / 3.0 ) * ( 0.55 + 0.45 * wn.z ); iblIrradiance = vec3( 0.0 );
+    #ifdef USE_ENVMAP
+    mat3 vm = mat3( viewMatrix ); radiance = min( garR( gWP, normalize( reflect( - geometryViewDir, normal ) * vm ), material.roughness, radiance ), vec3( 14.0 ) );
+    #ifdef USE_CLEARCOAT
+    clearcoatRadiance = min( garR( gWP, normalize( reflect( - geometryViewDir, geometryClearcoatNormal ) * vm ), 0.02, clearcoatRadiance ), vec3( 14.0 ) );
     #endif
     #endif
   }

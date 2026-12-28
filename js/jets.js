@@ -14,4 +14,4 @@ export function jets(list, o = {}) {
     fragmentShader: 'varying vec3 col; varying float al; void main(){ float d = length( gl_PointCoord - .5 ); if ( d > .5 ) discard; gl_FragColor = vec4( col, al * smoothstep( .5, .12, d ) ); }' });
   const p = new T.Points(g, m); p.matrixAutoUpdate = false; (o.parent || scene).add(p); all.push(u); return p;
 }
-export function updateJets(night) { const h = gfx.renderH || innerHeight * Math.min(devicePixelRatio, 2) * (gfx.scale || 1); for (const u of all) { u.dark.value = night; u.px.value = h; } }
+export function updateJets(night) { const h = gfx.res?.y || innerHeight * gfx.scale; for (const u of all) { u.dark.value = night; u.px.value = h; } }

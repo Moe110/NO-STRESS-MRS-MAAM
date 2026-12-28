@@ -1,7 +1,7 @@
 // Her garage beside the mansion and the cars in it. The room is "Brutalist Interior" by vslite with a doorway cut into it; the outside, the lamps and the
 // Egyptian plates are made here. The cars are fetched one by one when she comes near; see CREDITS.md for who made them.
 import * as T from 'three';
-import { scene, addMover, vLight, gfx } from './gfx.js';
+import { scene, renderer, addMover, vLight, gfx } from './gfx.js';
 import { register, paintMat, scanMat, U, QUAL } from './materials.js';
 import { A, bake, fetchModel, prop } from './assets.js';
 import { Bag, mat, glow, canvas, texM, label } from './kit.js';
@@ -56,7 +56,7 @@ const DEFP = { fin: 0, tint: .42, fade: false };
 export function makeGarage(G) {
   const { say, items, world } = G, X = GAR.cx, group = new T.Group(); group.name = 'garage'; save.cars ??= {};
   /* ---- the building ---- */
-  const room = A.garage.scene.getObjectByName('room'), rm = register(new T.MeshStandardMaterial({ map: room.material.map, normalMap: room.material.normalMap, emissive: 0xffffff, emissiveMap: room.material.emissiveMap, roughness: .42, metalness: 0, ...D2 })); for (const t of [rm.map, rm.normalMap]) t.anisotropy = 8;
+  const room = A.garage.scene.getObjectByName('room'), rm = register(new T.MeshStandardMaterial({ map: room.material.map, normalMap: room.material.normalMap, emissive: 0xffffff, emissiveMap: room.material.emissiveMap, roughness: .42, metalness: 0, ...D2 }), { epoxy: 1 }); for (const t of [rm.map, rm.normalMap]) t.anisotropy = 8;
   room.material = rm; room.castShadow = room.receiveShadow = true; room.position.set(X, GAR.y - .012, GAR.z1); room.updateMatrix(); room.matrixAutoUpdate = false; group.add(room);
   const con = scanMat('white_stucco', 2.6, .012, { color: 0x8d8c88, flat: true }), steel = mat(.4, .5), pave = scanMat('concrete_pavers_03', 2.2, .03), b = new Bag('garage'), { x0, x1, z0, z1, wall: w, door: d, dh } = GAR, TOP = 4.75, tube = glow(0xfff1dc, 5), warm = glow(0xffd9a0, 1.5);
   // walls, a flat roof that leaves the long skylights open, and a deep frame round the door
@@ -70,7 +70,7 @@ export function makeGarage(G) {
   /* ---- the bays: four on each side, noses towards the aisle and a little towards the door ---- */
   const ORDER = [['porsche', -1, 10.3], ['laferrari', -1, 3], ['gtc4', -1, -4.3], ['aventador', -1, -11.4], ['g63', 1, 10.3], ['maybach', 1, 3], ['jesko', 1, -4.3], ['avanza', 1, -11.4]], line = mat(.7), TURN = .28;
   for (const s of [-1, 1]) for (const z of [13.7, 6.65, -.65, -7.85]) { const a = s * TURN, L = 6.2; b.box(line, X + s * 9.4, GAR.y + .003, z, L, .006, .09, 0xd8d4c8, { ry: a, still: 1 }); }
-  const list = ORDER.map(([id, s, z]) => { const nm = id === 'porsche' ? 'Porsche 911' : CARS[id].name, x = X + s * 9.3; b.card(texM(label(nm, { w: 512, h: 96, bg: '#15171a', fg: '#efe9dc' }), { lit: .55 }), X + s * 12.965, 2.35, z + .3, 2.4, .45, { ry: -s * PI / 2 }); return { id, name: nm, home: [x, z, s < 0 ? PI / 2 - TURN : -PI / 2 + TURN], x, z, h: 0, y: 0, c: id === 'porsche' ? G.pc : null, col: {}, state: '' }; }), by = Object.fromEntries(list.map(e => [e.id, e]));
+  const list = ORDER.map(([id, s, z]) => { const nm = id === 'porsche' ? 'Porsche 911' : CARS[id].name, x = X + s * 9.3; b.card(texM(label(nm, { w: 1024, h: 192, bg: '#15171a', fg: '#efe9dc' }), { lit: .55 }), X + s * 12.965, 2.35, z + .3, 2.4, .45, { ry: -s * PI / 2 }); return { id, name: nm, home: [x, z, s < 0 ? PI / 2 - TURN : -PI / 2 + TURN], x, z, h: 0, y: 0, c: id === 'porsche' ? G.pc : null, col: {}, state: '' }; }), by = Object.fromEntries(list.map(e => [e.id, e]));
   b.card(texM(label('GARAGE', { w: 512, h: 128, bg: '#1b1c1e', fg: '#ffe2b4' }), { lit: 1 }), X, 4.08, z1 + w + .02, 3.4, .72);
   const built = b.build(group); scene.add(group); built.traverse(o => { if (o.isMesh) o.castShadow = o.castShadow && o.material !== line; });
   const wl = (a, c, e, f) => { G.colliders.push({ x1: a - .25, x2: c + .25, z1: e - .25, z2: f + .25, y0: -1, y1: 5 }); G.city.bld.push({ x1: a, x2: c, z1: e, z2: f, h: TOP }); }; wl(x0 - w, x0, z0 - w, z1 + w); wl(x1, x1 + w, z0 - w, z1 + w); wl(x0, x1, z0 - w, z0); wl(x0, X - d, z1, z1 + w); wl(X + d, x1, z1, z1 + w); G.city.bld.push({ x1: x0, x2: x1, z1: z0, z2: z1, y0: GAR.h - .15, h: TOP }, { x1: X - d, x2: X + d, z1: z1, z2: z1 + w, y0: dh - .1, h: TOP });
@@ -105,8 +105,16 @@ export function makeGarage(G) {
     tiles: () => list.map(e => tile('car', e.name, where(e), 'bring', e.id, { on: e === cur })).join('') };
   /* ---- light and what is drawn ---- */
   const cam = G.camera, L = U.uGarL.value, D = U.uGarD.value, tc = new T.Color(1, .93, .84); let t0 = 0;
+  // the empty garage as seen from its middle, taken once: the paint, the glass and the floor mirror it. The lamps are left out, the shader draws those exactly
+  let shot = null, on = 0; const photo = () => {
+    shot = new T.WebGLCubeRenderTarget(QUAL.low ? 128 : 256, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }); const cc = new T.CubeCamera(.1, 60, shot); cc.position.set(X, 1.5, 1); cc.coordinateSystem = renderer.coordinateSystem; cc.updateCoordinateSystem(); cc.updateMatrixWorld(true);
+    const hid = scene.children.filter(o => o.visible && !o.isLight && o !== group), cov = list.map(e => e.cover).filter(c => c?.visible), sun = []; scene.traverse(o => { if (o.isLight) { sun.push([o, o.intensity]); o.intensity = 0; } }); [...hid, ...cov].forEach(o => { o.visible = false; });
+    const was = [L.clone(), D.clone(), rm.emissiveIntensity, tube.emissiveIntensity, U.uRoom.value, U.uGarOn.value]; L.set(1, 1, 1); D.set(0, 0, 0); rm.emissiveIntensity = .2; tube.emissiveIntensity = 0; U.uRoom.value = null; U.uGarOn.value = 0;
+    cc.children.forEach((c, i) => { shot.texture.generateMipmaps = i === 5; renderer.setRenderTarget(shot, i); renderer.clear(); renderer.render(scene, c); }); renderer.setRenderTarget(null);
+    L.copy(was[0]); D.copy(was[1]); [rm.emissiveIntensity, tube.emissiveIntensity, U.uRoom.value, U.uGarOn.value] = was.slice(2); for (const [o, i] of sun) o.intensity = i; [...hid, ...cov].forEach(o => { o.visible = true; }); };
+  const mirror = (inside, dt) => { if (inside && !shot && gfx.t > .5) photo(); on = !shot || U.uRoomOn.value ? 0 : Math.min(1, Math.max(0, on + (inside ? dt : -dt) * 2.5)); if (on) U.uRoom.value = shot.texture; U.uGarOn.value = on; };
   G.anim.push((t, dt) => { const n = sky.night, k = 4.1 / Math.max(.3, gfx.expo || .8); L.set(tc.r, tc.g, tc.b).multiplyScalar(k); D.set(.9, 1, 1.12).multiplyScalar((1 - n) * 5 * (1 - .45 * sky.over)); rm.emissiveIntensity = k * .2; tube.emissiveIntensity = k * 2; warm.emissiveIntensity = .3 + 2.4 * n;
-    const px = cam.position.x, pz = cam.position.z, dg = Math.hypot(px - X, Math.max(0, Math.abs(pz - 1) - 16)), show = !G.away && !G.hidTown && dg < 230, inside = inGar(px, pz, -.2) && cam.position.y < 4.6, peek = inside || dg < 85 && pz > z1; group.visible = show; if (!loading && !G.up && dg < 120 && (t0 += dt) > .4) loadAll(); else if (!loading && t > 25 && !QUAL.low) loadAll();
+    const px = cam.position.x, pz = cam.position.z, dg = Math.hypot(px - X, Math.max(0, Math.abs(pz - 1) - 16)), show = !G.away && !G.hidTown && dg < 230, inside = inGar(px, pz, -.2) && cam.position.y < 4.6, peek = inside || dg < 85 && pz > z1; group.visible = show; mirror(show && inside, dt); if (!loading && !G.up && dg < 120 && (t0 += dt) > .4) loadAll(); else if (!loading && t > 25 && !QUAL.low) loadAll();
     for (const e of list) { if (!e.c) continue; const act = e === cur, x = act ? G.pcar.x : e.x, z = act ? G.pcar.z : e.z, gin = inGar(x, z), d = Math.hypot(x - px, z - pz); const v = !G.away && !G.hidTown && (gin ? show && peek : act || d < 150); e.c.g.visible = v; if (!v) continue; if (e.c.blob) { e.c.blob.visible = gin; if (act) e.c.blob.position.y = G.phys.y + .012; } if (e.gin !== gin) { e.gin = gin; e.c.g.traverse(o => { if (o.isMesh && o !== e.c.blob) { o.userData.cs ??= o.castShadow; o.castShadow = o.userData.cs && !gin; } }); } } });
   G.hooks.mini2 = (g, px, pz) => { g.fillStyle = '#b9b4a9'; g.fillRect(px(x0 - w), pz(z0 - w), (x1 - x0 + 2 * w) * .8, (z1 - z0 + 2 * w) * .8); };
   { const c = by.porsche.c, q = new T.Mesh(new T.PlaneGeometry(2.2, 4.8).rotateX(-PI / 2), blobM); q.renderOrder = 1; q.visible = false; c.g.add(q); c.blob = q; }

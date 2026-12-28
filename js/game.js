@@ -351,7 +351,7 @@ gp.innerHTML=`<header><h2>Settings</h2><button class="ico" id="gx" aria-label="C
 seg('segQ',v=>{store.set('quality',v);location.reload()})(qNow);const setC=v=>{document.body.classList.toggle('pad4',v==='pad');document.body.classList.toggle('nopad',v==='off')};seg('segC',v=>{store.set('controls',v);document.body.classList.remove('kb');setC(v)})(cNow);setC(cNow);document.body.classList.toggle('lite',QUAL.low);gfx.auto=qNow!=='high';
 gp.addEventListener('change',e=>{const d=e.target.dataset;if(d.k)FX[d.k]=e.target.checked?1:0;if(d.s){save.set[d.s]=e.target.checked;keep();gfx.cap=save.set.saver?30:0}});
 const toggleGfx=()=>gp.classList.toggle('open');document.getElementById('bGfx').onclick=toggleGfx;document.getElementById('gx').onclick=toggleGfx;
-setInterval(()=>{if(gp.classList.contains('open'))document.getElementById('gst').textContent=Math.round(1000/gfx.frameMs)+' frames per second at '+Math.round(gfx.scale*100)+'% resolution, town '+SEED},500);
+setInterval(()=>{if(gp.classList.contains('open'))document.getElementById('gst').textContent=Math.round(1000/gfx.frameMs)+' frames per second at '+gfx.res.x+' x '+gfx.res.y+' pixels, town '+SEED},500);
 gp.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.id==='bTown')location.search='?seed='+Math.floor(Math.random()*1e6);if(b?.id==='bFull')view.toggle()});
 /* analog stick */
 {const s=document.getElementById('stick'),k=document.getElementById('knob'),box=document.getElementById('move');let id=null;const mv=e=>{const r=s.getBoundingClientRect(),m=r.width/2-26;let x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;const l=Math.hypot(x,y);if(l>m){x*=m/l;y*=m/l}k.style.transform=`translate(${x}px,${y}px)`;joy.x=x/m;joy.y=y/m};

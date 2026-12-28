@@ -15,10 +15,12 @@ renderer.toneMapping = T.NoToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
 
-export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
+export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 0, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
 if (QUAL.lite) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0, reflections: 0 }); // a mirror draws the whole scene a second time: weak chips show the sky and the room instead
 else if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0 }); // phones
 const LOW = QUAL.lite;
+// real 4x edge smoothing everywhere, except in the light picture on built-in laptop graphics: there it costs more than the whole street, and the last step smooths the edges instead
+const MSAA = LOW && QUAL.small && !QUAL.phone ? 0 : 4;
 export const gfx = { night: false, dark: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
 
 /* ---------- sky + sun ---------- */
@@ -79,7 +81,7 @@ export const fsMat = (uniforms, fragmentShader, x = {}) => new T.ShaderMaterial(
 export function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
 const rt = (type = T.HalfFloatType, o = {}) => new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
 
-const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: QUAL.low ? 0 : 4 }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
+const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: MSAA }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
 if (LOW) { rtScene.texture.format = T.RGBFormat; rtScene.texture.internalFormat = 'R11F_G11F_B10F'; } // half the memory traffic, and nothing reads its alpha
 
 const rtAO = rt(), rtAO2 = rt(), rtVol = rt(), rtA = rt(), rtB = rt(), rtObjVel = rt(T.HalfFloatType, { depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtVel = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtTile = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
@@ -275,12 +277,12 @@ void main(){
 
 const finM = fsMat({ tCol: { value: null }, exposure: { value: .78 }, asp: { value: 1 }, px: { value: new T.Vector2() }, uF: { value: new T.Matrix3() }, uG: { value: new T.Vector4() } }, /* glsl */`uniform sampler2D tCol; uniform float exposure, asp; uniform mat3 uF; uniform vec4 uG; // photo filter: colour matrix; fade, vignette, grain, contrast
 vec3 aces( vec3 c ){ c = mat3( .59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777 ) * c; c = ( c * ( c + .0245786 ) - .000090537 ) / ( c * ( .983729 * c + .432951 ) + .238081 ); return clamp( mat3( 1.60475, - .10208, - .00327, - .53108, 1.10813, - .07276, - .07367, - .00605, 1.07602 ) * c, 0., 1. ); }
-#define AA ${QUAL.low ? 1 : 0}
-#if AA
-uniform vec2 px; vec3 tp( vec2 o ){ vec3 c = texture2D( tCol, vUv + o * px ).rgb; return c / ( 1. + max( c.r, max( c.g, c.b ) ) ); }
-// phones render without multisampling, so edges are smoothed here along their own direction
-vec3 pick( ){ const vec3 L = vec3( .299, .587, .114 ); vec3 m = tp( vec2( 0. ) ); float a = sqrt( dot( tp( vec2( -1., -1. ) ), L ) ), b = sqrt( dot( tp( vec2( 1., -1. ) ), L ) ), c = sqrt( dot( tp( vec2( -1., 1. ) ), L ) ), d = sqrt( dot( tp( vec2( 1., 1. ) ), L ) ), e = sqrt( dot( m, L ) ), lo = min( e, min( min( a, b ), min( c, d ) ) ), hi = max( e, max( max( a, b ), max( c, d ) ) );
-  if ( hi - lo > .045 ) { vec2 r = vec2( c + d - a - b, a + c - b - d ); r = vec2( r.x, r.y ); float k = 1. / ( min( abs( r.x ), abs( r.y ) ) + max( ( a + b + c + d ) * .03, .008 ) ); r = clamp( r * k, -6., 6. ); vec3 p = .5 * ( tp( r * -.1667 ) + tp( r * .1667 ) ), q = p * .5 + .25 * ( tp( r * -.5 ) + tp( r * .5 ) ); float l = sqrt( dot( q, L ) ); m = l < lo || l > hi ? p : q; }
+#if ${MSAA ? 0 : 1}
+uniform vec2 px; vec3 at( vec2 o ){ return textureLod( tCol, vUv + o * px, 0. ).rgb; } vec3 tp( vec2 o ){ vec3 c = at( o ); return c / ( 1. + max( c.r, max( c.g, c.b ) ) ); }
+// without multisampling edges are smoothed here, along their own direction. Everything that is not an edge is passed on untouched, and costs only the four looks around
+vec3 pick( ){ const vec3 L = vec3( .299, .587, .114 ); vec3 m = at( vec2( 0. ) ); vec4 v = vec4( dot( at( vec2( -1., -1. ) ), L ), dot( at( vec2( 1., -1. ) ), L ), dot( at( vec2( -1., 1. ) ), L ), dot( at( vec2( 1., 1. ) ), L ) ); float e = dot( m, L ); v = sqrt( v / ( 1. + v ) ); e = sqrt( e / ( 1. + e ) );
+  float lo = min( e, min( min( v.x, v.y ), min( v.z, v.w ) ) ), hi = max( e, max( max( v.x, v.y ), max( v.z, v.w ) ) ); if ( hi - lo < .045 ) return m;
+  vec2 r = vec2( v.z + v.w - v.x - v.y, v.x + v.z - v.y - v.w ); float k = 1. / ( min( abs( r.x ), abs( r.y ) ) + max( dot( v, vec4( .03 ) ), .008 ) ); r = clamp( r * k, -6., 6. ); vec3 p = .5 * ( tp( r * -.1667 ) + tp( r * .1667 ) ), q = p * .5 + .25 * ( tp( r * -.5 ) + tp( r * .5 ) ); float l = dot( q, L ); l = sqrt( l ); m = l < lo || l > hi ? p : q;
   return m / max( 1. - max( m.r, max( m.g, m.b ) ), 1e-3 ); }
 #else
 vec3 pick( ){ return texture2D( tCol, vUv ).rgb; }
@@ -308,29 +310,28 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, LOW ? 1.25 : QUAL.low ? 1.5 : 2), k = LOW ? Math.min(1, Math.sqrt(56e4 * gfx.scale ** 2 / (cw * ch * s * s))) : 1, nw = Math.max(2, cw * s * k | 0), nh = Math.max(2, ch * s * k | 0); /* weak chips: never more than 0.56 million pixels, the browser enlarges the picture */ if (nw === W && nh === H) return;
-  renderer.setPixelRatio(1); renderer.setSize(nw, nh, false); W = nw; H = nh;
+  // always at least one drawn pixel for every pixel of the page: a slow device gives up effects and distance (below), never sharpness
+  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, pr = gfx.scale = Math.max(1, Math.min(devicePixelRatio || 1, 1.5)), nw = Math.max(2, Math.floor(cw * pr)), nh = Math.max(2, Math.floor(ch * pr)); if (nw === W && nh === H) return;
+  if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr); renderer.setSize(cw, ch, false); W = nw; H = nh;
   [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
   resU.value.set(W, H); finM.uniforms.px.value.set(1 / W, 1 / H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
   camera.aspect = cw / ch; camera.updateProjectionMatrix(); csm.updateFrustums();
 }
-const fixed = qs.has('fixed'); if (LOW && !fixed) gfx.scale = .85; let slow = 0, fast = 0, tier = 0; gfx.auto = true;
-// when lowering the resolution is not enough, give up the most expensive effects one step at a time
-const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }];
+const fixed = qs.has('fixed'); let slow = 0, tier = 0; gfx.auto = true;
+// the light picture on a chip that is still too slow: give up one thing at a time
+const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }, () => { gfx.far = .55; }];
 // thermal guard: a phone that was fast and slowly gets slower is heating up, so ask less of it before it throttles hard
 let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0; gfx.far = 1;
-function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } gfx.scale = Math.max(.5, gfx.scale * .85); if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; resize(); } }
+function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; } }
 // the full picture on a chip that cannot quite keep up: small steps that are hard to see come first, and they are taken back when there is room again.
-// scale, how far to draw, then what is switched off. 'Full' in the settings turns this off, 'Light' has its own rule below
-const LEVELS = [[1, 1, []], [.88, 1, ['blur']], [.88, 1, ['blur', 'haze', 'pom']], [.76, .9, ['blur', 'haze', 'pom']], [.76, .85, ['blur', 'haze', 'pom', 'ao', 'godrays']], [.66, .72, ['blur', 'haze', 'pom', 'ao', 'godrays', 'smoke', 'reflections']]], NORMAL = { ...FX }; let level = 0, busyT = 0, calmT = 0, patience = 12, since = 0; gfx.level = 0; gfx.levels = LEVELS.length - 1;
-function setLevel(n) { const old = LEVELS[level][2], [s, far, no] = LEVELS[n]; for (const k of old) if (!no.includes(k)) FX[k] = NORMAL[k]; for (const k of no) if (!old.includes(k)) { NORMAL[k] = FX[k]; FX[k] = 0; } if (n < level) since = 0; level = gfx.level = n; gfx.far = far; gfx.lazy = n > 1; gfx.scale = s; busyT = calmT = 0; resize(); }
-let wall = 0, real = 16; function balance() { const now = performance.now(), gap = now - wall; wall = now; if (gap > 5000) { busyT = calmT = 0; return; } /* the game's own clock is capped on slow frames, so this one looks at the wall clock */ real += (Math.min(gap, 1500) - real) * (gap > 40 ? .16 : .05); const m = real, dt = gap / 1000; since += dt; if (m > 19.5) { calmT = 0; busyT += dt; if (busyT > 1.3 && level < gfx.levels) { if (since < 15) patience = Math.min(180, patience * 2); /* that was too much, wait longer before the next try */ setLevel(Math.min(gfx.levels, level + (m > 90 ? 9 : m > 45 ? 3 : m > 28 ? 2 : 1))); } } else { busyT = Math.max(0, busyT - dt * 2); if (level && m < 17.4) { calmT += dt; if (calmT > patience) setLevel(level - 1); } } }
+// how far to draw, then what is switched off; the resolution always stays the same. 'High' in the settings turns this off, 'Light' has its own rule below
+const LEVELS = [[1, []], [1, ['haze']], [1, ['haze', 'pom']], [.9, ['haze', 'pom', 'godrays']], [.8, ['haze', 'pom', 'ao', 'godrays']], [.72, ['haze', 'pom', 'ao', 'godrays', 'smoke', 'reflections']]], NORMAL = { ...FX }; let level = 0, busyT = 0, calmT = 0, patience = 12, since = 0; gfx.level = 0; gfx.levels = LEVELS.length - 1;
+function setLevel(n) { const old = LEVELS[level][1], [far, no] = LEVELS[n]; for (const k of old) if (!no.includes(k)) FX[k] = NORMAL[k]; for (const k of no) if (!old.includes(k)) { NORMAL[k] = FX[k]; FX[k] = 0; } if (n < level) since = 0; level = gfx.level = n; gfx.far = far; gfx.lazy = n > 1; busyT = calmT = 0; }
+let wall = 0, gi = 0, from = 0; const gaps = new Float64Array(11).fill(16), sorted = new Float64Array(11); function balance() { const now = performance.now(), gap = now - wall; wall = now; if (gap > 5000) { busyT = calmT = 0; return; } /* the game's own clock is capped on slow frames, so this one looks at the wall clock, and at the middle one of the last frames: a hitch while something loads says nothing about the chip */ from ||= now + 3000; if (now < from) return; gaps[gi++ % 11] = gap; sorted.set(gaps); sorted.sort(); const m = sorted[5], dt = Math.min(gap / 1000, .5); since += dt; if (m > 19.5) { calmT = 0; busyT += dt; if (busyT > 1.3 && level < gfx.levels) { if (since < 15) patience = Math.min(180, patience * 2); /* that was too much, wait longer before the next try */ setLevel(Math.min(gfx.levels, level + (m > 90 ? 9 : m > 45 ? 3 : m > 28 ? 2 : 1))); } } else { busyT = Math.max(0, busyT - dt * 2); if (level && m < 17.4) { calmT += dt; if (calmT > patience) setLevel(level - 1); } } }
 function adapt(ms) {
   if (LOW && !fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
   gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return; if (!LOW) { if (gfx.auto && !QUAL.full && gfx.t > .4) balance(); return; }
-  // on land the aim is 60 a second: a slightly smaller picture is enough for that on most devices. The sea (z = 3000) keeps its own, gentler rule
-  if (gfx.frameMs > 18 && gfx.frameMs <= 25 && gfx.scale > .84 && camera.position.z < 1500) { fast = 0; if (++slow > 90) { slow = 0; gfx.scale = Math.max(.84, gfx.scale - .08); resize(); } return; }
-  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 10 : LOW ? 24 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
+  if (gfx.frameMs > 22) { if (++slow > (gfx.frameMs > 60 ? 10 : 24) && gfx.auto && tier < STEPS.length) { slow = 0; STEPS[tier++](); gfx.tier = tier; } } else slow = 0;
 }
 
 /* ---------- frame ---------- */
@@ -390,9 +391,21 @@ function twins() {
 // the same for the shadows: three.js draws all of them with one material, so skinned and repeated objects get their own copy (cut-out leaves and hair already have one each)
 const shade = [0, 1, 2, 3].map(() => new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }));
 for (const C of [T.SkinnedMesh, T.InstancedMesh]) Object.defineProperty(C.prototype, 'customDepthMaterial', { get() { const m = this.material; if (Array.isArray(m) || m.displacementMap || m.alphaTest > 0 && (m.map || m.alphaMap)) return undefined; return shade[this.isInstancedMesh ? this.instanceColor ? 1 : 0 : this.morphTargetInfluences ? 3 : 2]; } });
+// shapes that list the three corners of every triangle on their own get an index: corners that are exactly the same are then worked out once instead of up to six times
+function share() {
+  const seen = new Set(); let was = 0, now = 0; const t0 = performance.now();
+  scene.traverse(o => { const g = o.geometry; if (!o.isMesh || o.isSkinnedMesh || !g || seen.has(g)) return; seen.add(g); const L = Object.values(g.attributes), n = g.attributes.position?.count; if (g.index || !n || n < 300 || o.userData.dyn || g.isInstancedBufferGeometry || Object.keys(g.morphAttributes).length || L.some(a => a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute || a.isGLBufferAttribute || a.usage !== T.StaticDrawUsage || a.count !== n)) return;
+    // compare the raw bits of every value a corner has
+    const raw = L.map(a => { const b = a.array, z = a.itemSize; return b.BYTES_PER_ELEMENT === 4 ? [new Uint32Array(b.buffer, b.byteOffset, n * z), z] : [b, z]; }), size = 1 << Math.ceil(Math.log2(n * 2)), table = new Int32Array(size).fill(-1), idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n), keep = new Uint32Array(n); let k = 0;
+    for (let i = 0; i < n; i++) { let h = 7; for (const [b, z] of raw) for (let j = i * z, e = j + z; j < e; j++) h = Math.imul(h ^ b[j], 0x5bd1e995) ^ h >>> 15; h = (h ^ h >>> 13) & size - 1;
+      for (;; h = h + 1 & size - 1) { const q = table[h]; if (q < 0) { table[h] = k; keep[k] = i; idx[i] = k++; break; } const p = keep[q]; let same = true; for (const [b, z] of raw) { for (let j = 0; same && j < z; j++) same = b[i * z + j] === b[p * z + j]; if (!same) break; } if (same) { idx[i] = q; break; } } }
+    was += n; now += k; if (k > n * .85) { now += n - k; return; }
+    for (const [name, a] of Object.entries(g.attributes)) { const z = a.itemSize, b = new a.array.constructor(k * z); for (let i = 0; i < k; i++) for (let j = 0; j < z; j++) b[i * z + j] = a.array[keep[i] * z + j]; g.setAttribute(name, new T.BufferAttribute(b, z, a.normalized)); } /* new lists: the old ones may belong to a second shape or be on the chip already */ g.setIndex(new T.BufferAttribute(idx, 1)); });
+  gfx.shared.points = [was, now, performance.now() - t0 | 0];
+}
 gfx.compile = async progress => {
-  twins(); if (!qs.has('nobatch')) buildBatches(renderer, scene, camera);
-  if (LOW) scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture && m[k].anisotropy > 2) m[k].anisotropy = 2; });
+  share(); twins(); if (!qs.has('nobatch')) buildBatches(renderer, scene, camera);
+  if (LOW) scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture && m[k].anisotropy > 4) m[k].anisotropy = 4; });
   if (gfx.hero && !LOW) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
   const vis = []; scene.traverse(o => { if (!o.visible) { vis.push(o); o.visible = true; } }); csm.lights.forEach(l => { l.castShadow = true; }); renderer.setRenderTarget(rtScene);
   scene.traverse(o => { const m = o.material; if (m && m.transparent && m.side === T.DoubleSide) m.forceSinglePass = true; }); const mats = renderer.compile(scene, camera); vis.forEach(o => { o.visible = false; }); renderer.setRenderTarget(null); const total = mats.size; let left = [...mats];
@@ -405,5 +418,5 @@ gfx.warm = async () => {
   const tick = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   await tick(3); gfx.warming = false; back.forEach(o => { o.frustumCulled = true; });
   for (let t0 = performance.now(), t = t0, was = 1e4, good = 0; good < 8 && t - t0 < 2500;) { await tick(1); const n = performance.now(), d = n - t; good = d < 45 || d < was * 1.4 ? good + 1 : 0; was = d; t = n; } // steady, not fast: a slow chip never gets under a fixed limit
-  gfx.frameMs = 16; slow = fast = 0;
+  gfx.frameMs = 16; slow = 0;
 };

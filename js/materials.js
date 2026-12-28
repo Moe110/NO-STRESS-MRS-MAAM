@@ -29,7 +29,7 @@ export const U = {
   uCut: { value: new T3.Vector4(0, 0, 0, 0) }, // player position, w = how open the cut-away is
   uWet: { value: null }, uCau: { value: null }, uCauOn: { value: 0 }, uSunW: { value: new T3.Vector3(0, 1, 0) }, uSunC: { value: new T3.Color() }, uTime: { value: 0 },
   uSeaA: { value: new T3.Vector3() }, uSeaAC: { value: new T3.Color(0) }, uSeaB: { value: new T3.Vector3() }, uSeaN: { value: 1 }, uSeaBC: { value: new T3.Color(0) }, // bright things mirrored in the sea: a firework and the wheel
-  uGarL: { value: new T3.Vector3( 3, 3, 3 ) }, uGarD: { value: new T3.Vector3() }, // the garage: its lamps and the daylight at the door
+  uGarL: { value: new T3.Vector3( 3, 3, 3 ) }, uGarD: { value: new T3.Vector3() }, uGarOn: { value: 0 }, // the garage: its lamps and the daylight at the door
   uSH: { value: Array.from({ length: 4 }, () => new T3.Vector3()) }, uSky: { value: null }, uSkyI: { value: 1 }, // light version: the sky as four numbers per colour and one small picture
   uRain: { value: 0 }, uCar: { value: new T3.Matrix4() }, // how wet it is outside; world -> car space for the drops on its glass
 };
@@ -37,7 +37,7 @@ export const U = {
 export const POOL = { x0: 27, x1: 41, z0: -4, z1: 4, base: 3.7, y: 3.58, deep: 1.7, cx: 34, cz: 0 }, WET = { x: 23, z: -8, w: 22, d: 16 };
 const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const WORLD = /* glsl */`
-uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL, uGarL, uGarD;
+uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL, uGarL, uGarD; uniform float uGarOn;
 vec3 gWP; float gWet = 0.0, gUnder = 0.0, gPud = 0.0;
 float wHash( vec2 p ){ return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float wNoise( vec2 p ){ vec2 i = floor( p ), u = fract( p ); u = u * u * ( 3.0 - 2.0 * u ); return mix( mix( wHash( i ), wHash( i + vec2( 1, 0 ) ), u.x ), mix( wHash( i + vec2( 0, 1 ) ), wHash( i + 1.0 ), u.x ), u.y ); }
@@ -47,6 +47,7 @@ bool inUp( vec3 p ){ return abs( p.x ) < 22.22 && p.z > - 13.1 && p.z < 5.22 && 
   // what a shiny thing in the garage mirrors: three hanging light tubes, dark ceiling, concrete, and the open door
   vec3 garR( vec3 p, vec3 R, float r, vec3 sky ){ vec3 A = vec3( ${f1(GAR.x0)}, 0.0, ${f1(GAR.z0)} ), B = vec3( ${f1(GAR.x1)}, ${f1(GAR.h)}, ${f1(GAR.z1)} ), m = max( ( A - p ) / R, ( B - p ) / R ); float t = min( min( m.x, m.y ), m.z ); vec3 q = p + R * max( t, 0.0 );
     float up = smoothstep( ${f1(GAR.h - .4)}, ${f1(GAR.h - .1)}, q.y ), dn = smoothstep( 0.4, 0.05, q.y ); vec3 c = uGarL * mix( mix( 0.12, 0.17, dn ), 0.05, up );
+    if ( uGarOn > 0.0 ) { vec3 d = q - vec3( ${f1(GAR.cx)}, 1.5, 1.0 ); c = mix( c, textureLod( uRoom, vec3( - d.x, d.yz ), sqrt( r ) * 6.0 ).rgb * uGarL, uGarOn ); } // the real walls, from a picture taken once
     float dr = smoothstep( 0.4 + r * 3.0, - 0.1 - r * 3.0, abs( q.x - ${f1(GAR.cx)} ) - ${f1(GAR.door)} ) * smoothstep( ${f1(GAR.dh + .2)}, ${f1(GAR.dh - .3)}, q.y ) * smoothstep( ${f1(GAR.z1 - .4)}, ${f1(GAR.z1 - .05)}, q.z ); c = mix( c, mix( vec3( dot( sky, vec3( 0.33 ) ) ), sky, 0.4 ) * 0.6, dr );
     if ( R.y > 0.01 ) { float h = ( 3.45 - p.y ) / R.y; if ( h > 0.0 ) { vec3 s = p + R * h; float w = 0.13, b = 0.03 + h * r * 0.9, x = min( abs( s.x - ${f1(GAR.cx)} ), abs( abs( s.x - ${f1(GAR.cx)} ) - 8.7 ) ); c += uGarL * 7.0 * ( w / ( w + b * 0.8 ) ) * smoothstep( w + b, max( w - b, 0.0 ), x ) * smoothstep( 15.6, 14.6, abs( s.z - 1.0 ) ); } }
     return c; }
@@ -68,7 +69,7 @@ const MICRO = /* glsl */`#include <roughnessmap_fragment>
     float fade = smoothstep( 14.0, 4.0, vViewPosition.z ), sm = wNoise( q * 2.3 ) * 0.6 + wNoise( q * 9.0 + 4.0 ) * 0.4, sc = smoothstep( 0.93, 1.0, wNoise( vec2( q.x * 160.0 + q.y * 40.0, q.y * 7.0 ) ) );
     roughnessFactor = clamp( roughnessFactor + ( ( sm - 0.45 ) * 0.22 + sc * 0.12 ) * fade * ( 1.0 - abs( roughnessFactor - 0.4 ) ), 0.03, 1.0 );
   }
-  if ( uCauOn > 0.0 && abs( gWP.x - ${f1(WET.x + WET.w / 2)} ) < ${f1(WET.w / 2)} && abs( gWP.z - ${f1(WET.z + WET.d / 2)} ) < ${f1(WET.d / 2)} && gWP.y > ${f1(POOL.base - 2.2)} && gWP.y < ${f1(POOL.base + .25)} ) { vec2 q = gWP.xz; gUnder = inPool( gWP ) ? step( gWP.y, ${f1(POOL.y)} ) : 0.0; gWet = max( gUnder, texture2D( uWet, ( gWP.xz - vec2( ${f1(WET.x)}, ${f1(WET.z)} ) ) / vec2( ${f1(WET.w)}, ${f1(WET.d)} ) ).r );
+  if ( uCauOn > 0.0 && abs( gWP.x - ${f1(WET.x + WET.w / 2)} ) < ${f1(WET.w / 2)} && abs( gWP.z - ${f1(WET.z + WET.d / 2)} ) < ${f1(WET.d / 2)} && gWP.y > ${f1(POOL.base - 2.2)} && gWP.y < ${f1(POOL.base + .25)} ) { vec2 q = gWP.xz; gUnder = inPool( gWP ) ? step( gWP.y, ${f1(POOL.y)} ) : 0.0; gWet = max( gUnder, textureLod( uWet, ( gWP.xz - vec2( ${f1(WET.x)}, ${f1(WET.z)} ) ) / vec2( ${f1(WET.w)}, ${f1(WET.d)} ), 0.0 ).r );
       float pud = smoothstep( 0.25, 0.75, gWet + ( wNoise( q * 3.1 ) - 0.5 ) * 0.5 ) * step( 0.02, gWet ); gWet = pud; roughnessFactor = mix( roughnessFactor, 0.12, pud ); diffuseColor.rgb *= mix( 1.0, 0.66, pud ); }`;
 // rain outside: everything darkens, flat ground collects puddles, drops draw rings in them
 const WETG = /* glsl */`#include <metalnessmap_fragment>
@@ -110,11 +111,14 @@ const GI = planar => /* glsl */`
   if ( uCauOn > 0.0 && gWP.x > ${f1(POOL.x0 - 6)} && gWP.x < ${f1(POOL.x1 + 5)} && abs( gWP.z ) < 9.0 && gWP.y > ${f1(POOL.base - 2.2)} ) {
     if ( gUnder > 0.5 || ( gWP.y < ${f1(POOL.y)} && inPool( gWP ) ) ) { // sunlight focused by the moving surface
       float dep = ${f1(POOL.y)} - gWP.y; vec2 s = gWP.xz + uSunW.xz / max( uSunW.y, 0.3 ) * dep * 0.62; vec2 u = ( s - vec2( ${f1(POOL.x0)}, ${f1(POOL.z0)} ) ) / vec2( ${f1(POOL.x1 - POOL.x0)}, ${f1(POOL.z1 - POOL.z0)} );
-      vec3 c = vec3( texture2D( uCau, u + 0.0012 ).r, texture2D( uCau, u ).r, texture2D( uCau, u - 0.0012 ).r );
+      vec3 c = vec3( textureLod( uCau, u + 0.0012, 0.0 ).r, textureLod( uCau, u, 0.0 ).r, textureLod( uCau, u - 0.0012, 0.0 ).r );
       reflectedLight.directDiffuse += max( c - 0.55, vec3( - 0.3 ) ) * uSunC * uCauOn * 0.24 * exp( - dep * 0.35 ) * diffuseColor.rgb * ( 0.45 + 0.55 * abs( ( normal * mat3( viewMatrix ) ).y ) );
-    } else if ( gWP.y > ${f1(POOL.base + .1)} ) { vec2 u = vec2( gWP.x * 0.036 + gWP.z * 0.06, gWP.y * 0.16 + gWP.z * 0.05 + gWP.x * 0.013 ); reflectedLight.directDiffuse += max( texture2D( uCau, u ).r - 0.95, 0.0 ) * uSunC * uCauOn * 0.022 * smoothstep( 8.0, 1.0, abs( gWP.z - ${f1(POOL.cz)} ) ) * diffuseColor.rgb; }
+    } else if ( gWP.y > ${f1(POOL.base + .1)} ) { vec2 u = vec2( gWP.x * 0.036 + gWP.z * 0.06, gWP.y * 0.16 + gWP.z * 0.05 + gWP.x * 0.013 ); reflectedLight.directDiffuse += max( textureLod( uCau, u, 0.0 ).r - 0.95, 0.0 ) * uSunC * uCauOn * 0.022 * smoothstep( 8.0, 1.0, abs( gWP.z - ${f1(POOL.cz)} ) ) * diffuseColor.rgb; }
   }`;
 
+const EPOXY = /* glsl */`
+  if ( gWP.y < 0.12 ) { // clear epoxy over the concrete: hardly visible from above, a soft mirror towards the horizon
+    vec3 gn = normalize( vNormal * mat3( viewMatrix ) ); if ( abs( gn.y ) > 0.9 ) { mat3 vm = mat3( viewMatrix ); vec3 V = geometryViewDir * vm, n = normalize( vec3( 0.0, 1.0, 0.0 ) + ( normal * vm - gn ) * 0.12 ); float f = 0.04 + 0.96 * pow( 1.0 - saturate( dot( V, n ) ), 5.0 ); reflectedLight.indirectSpecular += min( garR( gWP, reflect( - V, n ), 0.1, vec3( 0.3 ) * uGarD ), vec3( 8.0 ) ) * f * 0.8; reflectedLight.indirectDiffuse *= 0.93; } }`;
 const ARGS = 'const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight';
 
 const lightWrap = ( leaf, human ) => /* glsl */`
@@ -139,7 +143,7 @@ void RE_Direct_Ext( ${ARGS} ) {
 
 // rain on the windscreen: beads that sit, swell and run
 const dropsPatch = f => f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
-  if ( uRain > 0.02 ) { vec3 cp = ( uCar * vec4( gWP, 1.0 ) ).xyz; vec2 b = vec2( cp.x, cp.z * 0.85 - cp.y * 0.55 ); float bead = 0.0; vec2 sl = vec2( 0.0 );
+  if ( uRain > 0.02 && ! inGar( gWP ) ) { vec3 cp = ( uCar * vec4( gWP, 1.0 ) ).xyz; vec2 b = vec2( cp.x, cp.z * 0.85 - cp.y * 0.55 ); float bead = 0.0; vec2 sl = vec2( 0.0 );
     for ( int i = 0; i < 3; i ++ ) { float s = i == 0 ? 16.0 : i == 1 ? 34.0 : 62.0, run = i == 0 ? uTime * 0.35 : 0.0; vec2 g = b * s + float( i ) * 7.3; float col = wHash( vec2( floor( g.x ), 3.0 ) ); g.y = g.y * ( i == 0 ? 0.45 : 1.0 ) - run * ( 0.4 + col ); vec2 id = floor( g ), q = fract( g ) - 0.5 - ( vec2( wHash( id ), wHash( id + 9.1 ) ) - 0.5 ) * 0.5;
       float life = fract( wHash( id + 4.7 ) + uTime * 0.11 ), r = ( 0.12 + 0.2 * wHash( id + 2.2 ) ) * smoothstep( 0.0, 0.2, life ) * smoothstep( 1.0, 0.8, life ) * step( wHash( id + 6.6 ), 0.35 + 0.45 * uRain ), d = length( q ); float m = smoothstep( r, r * 0.6, d ) * step( 0.02, r ); bead = max( bead, m ); sl += q / max( r, 0.05 ) * m; }
     normal = normalize( normal + mat3( viewMatrix ) * vec3( sl.x, 0.0, sl.y ) * 0.55 ); diffuseColor.a = mix( diffuseColor.a, 0.5, bead * 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.23, 0.26 ), bead * ( 0.35 + 0.65 * smoothstep( 0.1, 0.9, length( sl ) ) ) ); }`);
@@ -248,10 +252,11 @@ export function register(mat, ext = {}) {
     if (ext.flake) f = flakePatch(f, shader, ext.flake);
     if (ext.forged) f = forgedPatch(f, shader);
     if (ext.drops) f = dropsPatch(f); else if (!ext.human && !ext.fur && !ext.leaf) f = f.replace('#include <metalnessmap_fragment>', WETG).replace('#include <emissivemap_fragment>', RINGS);
+    if (ext.epoxy) f = f.replace('  if ( uCauOn > 0.0 && gWP.x', EPOXY + '\n  if ( uCauOn > 0.0 && gWP.x');
     if (ext.sea) f = seaPatch(f); if (ext.sand) f = sandPatch(f);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (QUAL.lite ? (mat.isMeshPhysicalMaterial ? 'p' : 'q') + ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].map(k => (mat[k] && mat.map && mat[k].repeat.equals(mat.map.repeat) && mat[k].offset.equals(mat.map.offset) && mat[k].rotation === mat.map.rotation && mat[k].channel === mat.map.channel ? 1 : 0)).join('') : '') + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
+  mat.customProgramCacheKey = () => 'x' + (QUAL.lite ? (mat.isMeshPhysicalMaterial ? 'p' : 'q') + ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].map(k => (mat[k] && mat.map && mat[k].repeat.equals(mat.map.repeat) && mat[k].offset.equals(mat.map.offset) && mat[k].rotation === mat.map.rotation && mat[k].channel === mat.map.channel ? 1 : 0)).join('') : '') + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.epoxy ? 'E' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
 }
 
@@ -426,7 +431,7 @@ export function scanTex(name, srgb) {
   if (scanned[name]) return scanned[name];
   if (cache[name]) return cache[name];
   const src = `assets/tex/${name}.webp`, t = loader.load(src, undefined, undefined, () => again(0)), again = i => { if (i < 6) setTimeout(() => loader.load(src + '?r=' + i, n => { t.image = n.image; t.needsUpdate = true; }, undefined, () => again(i + 1)), pause(i)); };
-  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = QUAL.lite ? 2 : 8;
+  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = QUAL.lite ? 4 : 8;
   if (srgb) t.colorSpace = T3.SRGBColorSpace;
   return cache[name] = t;
 }

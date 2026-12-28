@@ -365,8 +365,8 @@ window.__game={step(dx,dz,sec){if((dx||dz)&&sitting&&!G.script)stand();blocked(P
 
 // skip the whole town while no window is in view, otherwise cull it piece by piece
 let hidTown=false;const vdir=new THREE.Vector3();function visibility(t){const up=!driving&&isUp(),ur=up&&roomAt2(P.x,P.y,P.z);showMansion(driving?pcar.x:P.x,driving?0:P.y,driving?Math.max(pcar.z,15):P.z);gfx.up=up;gfx.lvl=up?true:undefined;camera.getWorldDirection(vdir);const hide=!!ur&&vdir.z<-.35,px=camera.position.x*.5+(driving?pcar.x:P.x)*.5,pz=camera.position.z*.5+(driving?pcar.z:P.z)*.5; // indoors, facing away from the street windows
- if(hide!==hidTown){hidTown=hide;for(const o of outdoors)if(hide){o.userData.was=o.visible;o.visible=false}else o.visible=o.userData.was!==false}cullChunks(px,pz,(QUAL.low?110:180)*gfx.far,!hide);if(!gfx.warming)tiny(scene,camera,QUAL.low,driving||!isUp()&&P.z>20);
- if(!hide){cull(camera,px,pz,(ur?.55:1)*(QUAL.low?.55:1)*gfx.far,t);city.mow(P.x,P.z)}}
+ if(hide!==hidTown){hidTown=hide;for(const o of outdoors)if(hide){o.userData.was=o.visible;o.visible=false}else o.visible=o.userData.was!==false}cullChunks(px,pz,(QUAL.low?ur?40:80:180)*gfx.far,!hide);if(!gfx.warming)tiny(scene,camera,QUAL.low,driving||!isUp()&&P.z>20);
+ if(!hide){cull(camera,px,pz,(ur?.55:1)*(QUAL.low?.42:1)*gfx.far,t);city.mow(P.x,P.z)}}
 // phones may take the graphics memory back while the game is in the background: save, and start afresh once it is returned
 cv0.addEventListener('webglcontextlost',e=>{e.preventDefault();keep(true)});cv0.addEventListener('webglcontextrestored',()=>location.reload());
 // the loop stops while the tab is hidden; time steps are clamped so nothing jumps when it comes back

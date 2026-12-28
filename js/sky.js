@@ -19,10 +19,11 @@ const dome = new T.Mesh(new T.SphereGeometry(10, 24, 16), new T.ShaderMaterial({
     vec3 gold = mix( vec3( 1.5, .62, .22 ), vec3( .34, .36, .62 ), smoothstep( .0, .55, up ) ) * ( .45 + .75 * pow( mu, 3. ) ) + vec3( 1.9, .75, .3 ) * cloud * ( .16 + .8 * pow( mu, 2.5 ) ) * smoothstep( .9, .1, up );
     a = mix( a, gold, warm * .92 ); a += vec3( 1., .55, .25 ) * warm * ( pow( mu, 40. ) * 1.4 + smoothstep( .99955, .9998, mu ) * 18. );
     vec3 g = mix( vec3( .46, .5, .55 ), vec3( .25, .29, .34 ), up ) * ( .75 + .5 * smoothstep( .2, 1.4, lum ) ); a = mix( a, g * mix( 1., .7, warm ), over );
+    if ( n < .001 ) { gl_FragColor = vec4( a + fl * .6, 1. ); return; }
     vec3 b = textureGrad( ngt, un, vec2( .001, 0. ), vec2( 0., .001 ) ).rgb * .35; float lb = dot( b, vec3( .3, .59, .11 ) ); b = mix( b * vec3( .55, .74, 1.2 ) / ( 1. + lb * 7. ), b, smoothstep( 1.75, 2.05, lb ) ); /* a deeper night, the moon keeps its glow */ vec3 q = v * 190., id = floor( q ), f = fract( q ) - .5; float st = step( .9972, h( id ) ) * smoothstep( .38, .0, length( f ) ) * ( .5 + .5 * sin( t * ( 1. + 3. * h( id + 3. ) ) + h( id + 7. ) * 40. ) ) * smoothstep( .02, .3, v.y );
     b += st * mix( vec3( 1., .8, .6 ), vec3( .7, .85, 1. ), h( id + 1. ) ) * 1.7 * ( 1. - over ); b = mix( b, vec3( .028, .033, .045 ), over * .9 );
     gl_FragColor = vec4( mix( a, b, n ) + fl * .6, 1. ); }` }));
-dome.frustumCulled = false; dome.renderOrder = -10; scene.add(dome); scene.background = null; renderer.setClearColor(0x000000, 1);
+dome.frustumCulled = false; dome.renderOrder = QUAL.low ? 50 : -10; /* weak chips draw it last, so only the visible sky is coloured in */ scene.add(dome); scene.background = null; renderer.setClearColor(0x000000, 1);
 
 /* ---- rain: streaks that wrap around the camera and stop at the roof ---- */
 const NR = QUAL.low ? 700 : 2200, rg = new T.BufferGeometry(), rp = new Float32Array(NR * 6), re = new Float32Array(NR * 2); for (let i = 0; i < NR; i++) { const x = R() * 30, y = R() * 14, z = R() * 30; rp.set([x, y, z, x, y, z], i * 6); re[i * 2 + 1] = 1; } rg.setAttribute('position', new T.BufferAttribute(rp, 3)); rg.setAttribute('e', new T.BufferAttribute(re, 1));

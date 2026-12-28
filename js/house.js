@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, camera, renderer, gfx, FX } from './gfx.js';
-import { register, scanned, U, POOL } from './materials.js';
+import { register, scanned, U, POOL, QUAL } from './materials.js';
 import { A, TEX, bake } from './assets.js';
 import { mirror } from './water.js';
 
@@ -52,9 +52,9 @@ const probe = () => { // refresh one face per frame after entering a room
 };
 
 /* ---------- planar reflections: polished floors indoors and the terrace pool, every other frame, blurred by roughness through the mips ---------- */
-const frt = new T.WebGLRenderTarget(640, 360, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter }); let odd = 0;
+const frt = new T.WebGLRenderTarget(QUAL.low ? 320 : 640, QUAL.low ? 180 : 360, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter }); let odd = 0;
 gfx.probe = () => {
-  probe(); const pool = !stamp && gfx.pool?.visible, y = pool ? POOL.y : U.uFloorY.value, on = (pool || cur && stamp) && FX.reflections && camera.position.y - y < 9 && camera.position.y > y; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
+  probe(); const pool = !stamp && gfx.pool?.visible, y = pool ? POOL.y : U.uFloorY.value, on = (pool || cur && stamp) && FX.reflections && camera.position.y - y < 9 && camera.position.y > y; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (QUAL.low ? 6 : gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
   const cut = U.uCut.value.w; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(y, frt, U.uPlanarM.value, pool ? 160 : 60, pool ? [POOL.x0, POOL.z0, POOL.x1, POOL.z1] : undefined); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut;
 };
 
@@ -73,4 +73,4 @@ function unit(o, p, k) { if (!o.visible || o.isLight || o.isInstancedMesh || o.u
   uB.makeEmpty(); uM.length = 0; take(o); if (!uM.length) return; const r = uB.getSize(uC).length() * .5; if (r > 6 && !o.isMesh && o.children.length) { o.userData.big = true; for (const c of o.children) unit(c, p, k); return; }
   const a = r / Math.max(.1, uB.getCenter(uC).distanceTo(p) - r * .6), off = a < k || uOut && r < 1.3 && uIn(uC), cast = a > k * 6; for (const m of uM) { const u = m.userData; if (u.cast === undefined) u.cast = m.castShadow; if (u.cast) m.castShadow = cast && !u.noCast; const lay = off ? 1 : a < .03 ? 4 : 0; if (u.off !== lay) { u.off = lay; m.layers.set(lay); } /* 4: too small for the ripples of a pond or the paint of a car to show it */ } }
 let uOut = false; const uIn = c => c.y > 3.2 && c.z < 6 && c.z > -30 && Math.abs(c.x) < 24; // she is in the street: small things inside the mansion cannot be seen from there
-export function tiny(scene, cam, low, out) { uOut = out; const p = cam.position, all = scene.children, n = all.length; let c = Math.hypot(p.x - ux, p.z - uz) > 25 ? n : Math.ceil(n / 30); ux = p.x; uz = p.z; while (c--) { const o = all[ui++ % n]; if (o && o.frustumCulled !== false) unit(o, p, low ? .009 : .005); } }
+export function tiny(scene, cam, low, out) { uOut = out; const p = cam.position, all = scene.children, n = all.length; let c = Math.hypot(p.x - ux, p.z - uz) > 25 ? n : Math.ceil(n / 30); ux = p.x; uz = p.z; while (c--) { const o = all[ui++ % n]; if (o && o.frustumCulled !== false) unit(o, p, low ? .014 : .005); } }

@@ -5,7 +5,13 @@ import * as T3 from 'three';
 import { CSMShader } from 'three/addons/csm/CSMShader.js';
 import { GAR } from './garplan.js';
 
-export const CASCADES = 3;
+// extra per-program features can be switched off for weak chips
+// chosen in the settings sheet, or automatically: phones, tablets and computers whose browser runs on a small built-in graphics chip
+const wanted = (() => { try { return new URLSearchParams(location.search).get('q') || localStorage.getItem('quality') || 'auto'; } catch { return 'auto'; } })();
+export const CHIP = (() => { try { const g = document.createElement('canvas').getContext('webgl', { powerPreference: 'high-performance' }), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return n; } catch { return ''; } })();
+const small = /Intel(?!.*\bArc)|Radeon(\(TM\)|\(R\))? (Graphics|Vega|R\d)|Vega \d|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(CHIP) && !/NVIDIA|GeForce|Radeon RX|Radeon Pro/i.test(CHIP), wasSlow = (() => { try { return localStorage.getItem('slowchip') === '1'; } catch { return false; } })();
+export const QUAL = { small, low: wanted === 'low' || (wanted === 'auto' && (small || wasSlow || matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900)) };
+export const CASCADES = QUAL.low ? 2 : 3;
 export const U = {
   CSM_cascades: { value: Array.from({ length: CASCADES }, () => new T3.Vector2()) },
   cameraNear: { value: 0.1 },
@@ -22,14 +28,11 @@ export const U = {
   uWet: { value: null }, uCau: { value: null }, uCauOn: { value: 0 }, uSunW: { value: new T3.Vector3(0, 1, 0) }, uSunC: { value: new T3.Color() }, uTime: { value: 0 },
   uSeaA: { value: new T3.Vector3() }, uSeaAC: { value: new T3.Color(0) }, uSeaB: { value: new T3.Vector3() }, uSeaN: { value: 1 }, uSeaBC: { value: new T3.Color(0) }, // bright things mirrored in the sea: a firework and the wheel
   uGarL: { value: new T3.Vector3( 3, 3, 3 ) }, uGarD: { value: new T3.Vector3() }, // the garage: its lamps and the daylight at the door
+  uSH: { value: Array.from({ length: 4 }, () => new T3.Vector3()) }, uSky: { value: null }, uSkyI: { value: 1 }, // light version: the sky as four numbers per colour and one small picture
   uRain: { value: 0 }, uCar: { value: new T3.Matrix4() }, // how wet it is outside; world -> car space for the drops on its glass
 };
 // the terrace pool of the mansion: base = the deck around it, y = the water line
 export const POOL = { x0: 27, x1: 41, z0: -4, z1: 4, base: 3.7, y: 3.58, deep: 1.7, cx: 34, cz: 0 }, WET = { x: 23, z: -8, w: 22, d: 16 };
-// extra per-program features can be switched off for weak phones
-// chosen in the settings sheet, or automatically for phones and tablets
-const wanted = (() => { try { return new URLSearchParams(location.search).get('q') || localStorage.getItem('quality') || 'auto'; } catch { return 'auto'; } })();
-export const QUAL = { low: wanted === 'low' || (wanted === 'auto' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) };
 const f1 = v => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const WORLD = /* glsl */`
 uniform float uRoomOn, uPlanarOn, uCauOn, uTime; uniform sampler2D uPlanar, uWet, uCau; uniform samplerCube uRoom; uniform vec3 uRoomC, uRoomA, uRoomB, uSunW, uSunC; uniform mat4 uPlanarM, uCar; uniform float uRain, uFloorY; uniform vec4 uCut; uniform vec3 uUpD, uUpL, uGarL, uGarD;
@@ -159,20 +162,86 @@ const sandPatch = f => f.replace('#include <roughnessmap_fragment>', `#include <
 const registered = new WeakSet();
 // The same light with less work: a lamp that is off or out of reach adds nothing, and the side of a wall that faces away from the sun needs no shadow lookup.
 const LIGHTS = plain => { let f = CSMShader.lights_fragment_begin; const a = 'RE_Direct( directLight,'; f = f.replace(a, 'if ( directLight.visible ) ' + a); return plain ? f.replace('directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]', 'directLight.color *= ( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap[ i ]') : f; };
+/* ---- the light version for weak chips: the same sun, sky, lamps, rooms and puddles, worked out with a fraction of the texture reads ---- */
+const LITE_PARS = /* glsl */`#include <shadowmap_pars_fragment>
+uniform vec3 uSH[4]; uniform sampler2D uSky; uniform float uSkyI;
+vec3 skyE( vec3 n ){ return max( uSH[0] + uSH[1] * n.x + uSH[2] * n.y + uSH[3] * n.z, vec3( 0.0 ) ) * uSkyI; }
+vec3 skyR( vec3 d, float r ){ return textureLod( uSky, vec2( atan( d.z, d.x ) * 0.15915494 + 0.5, asin( clamp( d.y, -1.0, 1.0 ) ) * 0.31830989 + 0.5 ), r * 5.0 ).rgb * uSkyI; }
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+float liteSh( sampler2D m, vec2 sz, float bias, vec4 c ){ vec3 q = c.xyz / c.w; q.z += bias; if ( q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 || q.z > 1.0 ) return 1.0;
+  vec2 p = q.xy * sz - 0.5, f = fract( p ), a = ( floor( p ) + 0.5 ) / sz, e = 1.0 / sz;
+  vec4 s = step( vec4( q.z ), vec4( unpackRGBAToDepth( textureLod( m, a, 0.0 ) ), unpackRGBAToDepth( textureLod( m, a + vec2( e.x, 0.0 ), 0.0 ) ), unpackRGBAToDepth( textureLod( m, a + vec2( 0.0, e.y ), 0.0 ) ), unpackRGBAToDepth( textureLod( m, a + e, 0.0 ) ) ) );
+  return mix( mix( s.x, s.y, f.x ), mix( s.z, s.w, f.x ), f.y ); }
+#endif`;
+const LITE = soft => /* glsl */`
+vec3 geometryPosition = - vViewPosition, geometryNormal = normal, geometryViewDir = normalize( vViewPosition ), geometryClearcoatNormal = vec3( 0.0 );
+#ifdef USE_CLEARCOAT
+geometryClearcoatNormal = clearcoatNormal;
+#endif
+IncidentLight directLight; directLight.visible = true;
+#if NUM_DIR_LIGHTS > 0
+directLight.direction = directionalLights[0].direction; directLight.color = directionalLights[0].color;
+if ( ${soft ? 'true' : 'dot( normal, directLight.direction ) > 0.0'} ) {
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
+  if ( receiveShadow ) { float ld = vViewPosition.z / ( shadowFar - cameraNear ), k = 1.0;
+    if ( ld < CSM_cascades[0].y ) k = liteSh( directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowBias, vDirectionalShadowCoord[0] );
+    else if ( ld < CSM_cascades[1].y ) k = mix( liteSh( directionalShadowMap[1], directionalLightShadows[1].shadowMapSize, directionalLightShadows[1].shadowBias, vDirectionalShadowCoord[1] ), 1.0, smoothstep( 0.8, 1.0, ld / CSM_cascades[1].y ) );
+    directLight.color *= mix( 1.0, k, directionalLightShadows[0].shadowIntensity ); }
+  #endif
+  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+}
+#endif
+#if NUM_POINT_LIGHTS > 0
+for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) { vec3 pl = pointLights[i].position - geometryPosition; float d2 = dot( pl, pl ), pd = pointLights[i].distance; if ( d2 > pd * pd || pointLights[i].color.r + pointLights[i].color.g + pointLights[i].color.b <= 0.0 ) continue;
+  float d = sqrt( d2 ); pl /= d; vec3 pc = pointLights[i].color * getDistanceAttenuation( d, pd, pointLights[i].decay ); float nl = saturate( dot( normal, pl ) ), sh = 2.0 / max( material.roughness * material.roughness * material.roughness * material.roughness, 0.002 ), nh = saturate( dot( normal, normalize( pl + geometryViewDir ) ) );
+  reflectedLight.directDiffuse += pc * nl * RECIPROCAL_PI * material.diffuseColor; reflectedLight.directSpecular += pc * nl * material.specularColor * min( ( sh + 2.0 ) * 0.04 * pow( nh, sh ), 40.0 ); }
+#endif
+vec3 wNrm = normal * mat3( viewMatrix ), iblIrradiance = vec3( 0.0 ), clearcoatRadiance = vec3( 0.0 ), irradiance = ambientLightColor + skyE( wNrm );
+#if NUM_HEMI_LIGHTS > 0
+irradiance += getHemisphereLightIrradiance( hemisphereLights[0], normal );
+#endif
+vec3 radiance = skyR( normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) ), material.roughness );
+#ifdef USE_CLEARCOAT
+clearcoatRadiance = skyR( normalize( reflect( - geometryViewDir, clearcoatNormal ) * mat3( viewMatrix ) ), material.clearcoatRoughness );
+#endif`;
+const LITE_END = /* glsl */`
+  reflectedLight.indirectDiffuse += irradiance * RECIPROCAL_PI * material.diffuseColor;
+  { vec2 ab = DFGApprox( normal, geometryViewDir, material.roughness ); reflectedLight.indirectSpecular += radiance * ( material.specularColor * ab.x + material.specularF90 * ab.y ); }
+  #ifdef USE_CLEARCOAT
+  clearcoatSpecularIndirect += clearcoatRadiance * EnvironmentBRDF( geometryClearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness );
+  #endif`;
+// walls, ground, furniture and leaves on weak chips: one matte term, one highlight, and a mirrored sky only where something is smooth enough to show it
+const PLAIN_MAT = /* glsl */`
+PhysicalMaterial material; material.diffuseColor = diffuseColor.rgb * ( 1.0 - metalnessFactor ); material.roughness = clamp( roughnessFactor, 0.0525, 1.0 ); material.specularColor = mix( vec3( 0.04 ), diffuseColor.rgb, metalnessFactor ); material.specularF90 = 1.0;`;
+// what each corner of a triangle hands to the pixels is the other big cost on these chips: the place in the shadow maps, the fog distance and the same picture position three times over can all be worked out from two values
+const slim = (f, m) => { const same = ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].filter(k => m[k] && m.map && m[k].channel === m.map.channel && ['x', 'y'].every(a => m[k].repeat[a] === m.map.repeat[a] && m[k].offset[a] === m.map.offset[a]) && m[k].rotation === m.map.rotation), V = { normalMap: 'vNormalMapUv', roughnessMap: 'vRoughnessMapUv', metalnessMap: 'vMetalnessMapUv', bumpMap: 'vBumpMapUv', aoMap: 'vAoMapUv', emissiveMap: 'vEmissiveMapUv', alphaMap: 'vAlphaMapUv' };
+  let uv = T3.ShaderChunk.uv_pars_fragment; for (const k of same) uv = uv.replace(new RegExp('varying vec2 ' + V[k] + ';'), '#define ' + V[k] + ' vMapUv');
+  return f.replace('#include <uv_pars_fragment>', uv).replace('#include <fog_pars_fragment>', T3.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', '#define vFogDepth vViewPosition.z')).replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\nuniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n#endif')
+    .replace(/vDirectionalShadowCoord\[([01])\]/g, 'directionalShadowMatrix[$1] * vec4( gWP + normalize( vNormal ) * mat3( viewMatrix ) * directionalLightShadows[$1].shadowNormalBias, 1.0 )'); };
+const PLAIN = leaf => LITE(leaf).replace(/RE_Direct\( directLight[^;]*;/, /* glsl */`{ float nl = saturate( dot( normal, directLight.direction ) ), r2 = max( material.roughness * material.roughness, 0.02 ), sh = 2.0 / ( r2 * r2 ), nh = saturate( dot( normal, normalize( directLight.direction + geometryViewDir ) ) ); vec3 lc = directLight.color;
+    reflectedLight.directDiffuse += lc * nl * RECIPROCAL_PI * material.diffuseColor; if ( material.roughness < 0.75 ) reflectedLight.directSpecular += lc * nl * material.specularColor * min( ( sh + 2.0 ) * 0.04 * pow( nh, sh ), 30.0 );
+    ${leaf ? 'float back = saturate( - dot( normal, directLight.direction ) ), th = saturate( dot( geometryViewDir, - directLight.direction ) ); th *= th; reflectedLight.directDiffuse += uLeaf * lc * material.diffuseColor * vec3( 1.25, 1.55, 0.45 ) * ( back * 0.65 + th * th * 1.2 ) * RECIPROCAL_PI;' : ''} }`)
+  .replace('vec3 radiance = skyR( normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) ), material.roughness );', 'vec3 radiance; { vec3 rr = normalize( reflect( - geometryViewDir, normal ) * mat3( viewMatrix ) ); if ( material.roughness < 0.6 ) radiance = skyR( rr, material.roughness ); else radiance = skyE( rr ) * RECIPROCAL_PI; }');
+// indoors the light version skips the tiny scratches, but the wet pool deck stays wet
+const MICRO_LITE = () => MICRO.replace(/if \( indoors\( gWP \) \) \{[\s\S]*?\n  \}\n/, '');
 export function register(mat, ext = {}) {
   if (registered.has(mat)) return mat;
-  registered.add(mat);
+  registered.add(mat); mat.forceSinglePass = true; // glass seen from both sides would otherwise rebuild its settings twice a frame
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, U);
     let f = shader.fragmentShader;
     // cards (fur, feathers, hair) are lit with the normal of the body underneath, whichever side is seen
     if (ext.fur || ext.human?.kind === 'hair') f = f.replace('#include <normal_fragment_begin>', T3.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
-    if (ext.human) f = humanPatch(f, shader, ext.human);
-    f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', GI(ext.planar));
-    if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', MICRO);
-    f = f.replace('#include <lights_fragment_begin>', LIGHTS(!ext.leaf && !ext.human && !ext.fur && !ext.flake));
+    const plain = QUAL.low && !mat.isMeshPhysicalMaterial && !ext.flake && (!ext.human || ext.human.kind === 'npc');
+    if (ext.human && !plain) f = humanPatch(f, shader, ext.human);
+    f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', QUAL.low ? GI(ext.planar).split('#ifdef USE_ENVMAP').join('#if 1').replace('#include <lights_fragment_end>', LITE_END) : GI(ext.planar));
+    if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', QUAL.low ? MICRO_LITE() : MICRO);
+    if (QUAL.low) f = f.replace('#include <shadowmap_pars_fragment>', LITE_PARS).replace('#include <lights_fragment_begin>', plain ? PLAIN(ext.leaf || ext.fur) : LITE(ext.leaf || ext.human || ext.fur)).replace('#include <lights_fragment_maps>', '');
+    else f = f.replace('#include <lights_fragment_begin>', LIGHTS(!ext.leaf && !ext.human && !ext.fur && !ext.flake));
     f = `#define USE_CSM 1\n#define CSM_CASCADES ${CASCADES}\n#define CSM_FADE\n` + f;
-    f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf, ext.human));
+    if (plain) f = f.replace('#include <lights_physical_fragment>', PLAIN_MAT).replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\nuniform float uLeaf;');
+    else f = f.replace('#include <lights_physical_pars_fragment>', lightWrap(ext.leaf, ext.human));
+    if (plain) f = slim(f, mat);
     if (ext.pom) f = pomPatch(f, shader, ext.pom);
     if (ext.flake) f = flakePatch(f, shader, ext.flake);
     if (ext.forged) f = forgedPatch(f, shader);
@@ -180,7 +249,7 @@ export function register(mat, ext = {}) {
     if (ext.sea) f = seaPatch(f); if (ext.sand) f = sandPatch(f);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
+  mat.customProgramCacheKey = () => 'x' + (QUAL.low ? (mat.isMeshPhysicalMaterial ? 'p' : 'q') + ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].map(k => (mat[k] && mat.map && mat[k].repeat.equals(mat.map.repeat) && mat[k].offset.equals(mat.map.offset) && mat[k].rotation === mat.map.rotation && mat[k].channel === mat.map.channel ? 1 : 0)).join('') : '') + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
 }
 
@@ -355,7 +424,7 @@ export function scanTex(name, srgb) {
   if (scanned[name]) return scanned[name];
   if (cache[name]) return cache[name];
   const src = `assets/tex/${name}.webp`, t = loader.load(src, undefined, undefined, () => again(0)), again = i => { if (i < 6) setTimeout(() => loader.load(src + '?r=' + i, n => { t.image = n.image; t.needsUpdate = true; }, undefined, () => again(i + 1)), pause(i)); };
-  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = 8;
+  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = QUAL.low ? 2 : 8;
   if (srgb) t.colorSpace = T3.SRGBColorSpace;
   return cache[name] = t;
 }

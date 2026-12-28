@@ -6,7 +6,7 @@ import { CSM } from 'three/addons/csm/CSM.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { U, CASCADES, QUAL } from './materials.js';
 
-const qs = new URLSearchParams(location.search);
+const qs = new URLSearchParams(location.search); let fr = 0;
 export const scene = new T.Scene();
 export const camera = new T.PerspectiveCamera(50, 1, 0.12, 900);
 export const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -15,7 +15,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.info.autoReset = false;
 
 export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
-if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0 });
+if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0, reflections: 0 }); // a mirror draws the whole scene a second time: weak chips show the sky and the room instead
+const LOW = QUAL.low;
 export const gfx = { night: false, dark: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
 
 /* ---------- sky + sun ---------- */
@@ -31,15 +32,23 @@ export async function loadSky() {
     // the sun disc is handled by the shadowed directional light, so clamp it out of the image light
     for (let i = 0; i < d.length; i++) if (i % 4 < 3 && d[i] > cap) d[i] = cap;
     const u = (bi % w + .5) / w, v = 1 - (Math.floor(bi / w) + .5) / h, el = (v - .5) * Math.PI, az = (u - .5) * 2 * Math.PI;
-    t.needsUpdate = true;
-    return { bg: t, env: pm.fromEquirectangular(even(t)).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
+    t.needsUpdate = true; const lite = LOW ? skyLite(d, w, h) : null;
+    return { bg: t, lite, env: LOW ? null : pm.fromEquirectangular(even(t)).texture, dir: new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)) };
   };
   [sky.day, sky.night] = await Promise.all([one('kloofendal_48d_partly_cloudy_puresky', 24), one('qwantani_moonrise_puresky', 6)]);
   // a slightly lower afternoon sun gives longer shadows and better light shafts
   sky.day.dir.y = Math.min(sky.day.dir.y, .56); sky.day.dir.normalize();
   sky.night.dir.y = Math.max(sky.night.dir.y, .5); sky.night.dir.normalize();
 }
-const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: 150, mode: 'practical', shadowMapSize: QUAL.low ? 1024 : 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
+// the sky for the light version: average light from each direction as four numbers per colour, and a 128 x 64 picture with blurred copies for reflections
+function skyLite(d, w, h) {
+  const W = 128, H = 64, o = new Uint16Array(W * H * 4), k = w / W, s = Array.from({ length: 4 }, () => new T.Vector3()); let sum = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let r = 0, g = 0, b = 0, n = 0; for (let j = Math.floor(y * k); j < (y + 1) * k; j++) for (let i = Math.floor(x * k); i < (x + 1) * k; i++) { const q = (j * w + i) * 4; r += d[q]; g += d[q + 1]; b += d[q + 2]; n++; } r /= n; g /= n; b /= n;
+    const e = (.5 - (y + .5) / H) * Math.PI, a = ((x + .5) / W - .5) * 2 * Math.PI, c = Math.cos(e), dx = c * Math.cos(a), dy = Math.sin(e), dz = c * Math.sin(a); sum += c; [1, 2 * dx, 2 * dy, 2 * dz].forEach((m, i) => { s[i].x += r * c * m; s[i].y += g * c * m; s[i].z += b * c * m; });
+    const p = ((H - 1 - y) * W + x) * 4; o[p] = T.DataUtils.toHalfFloat(r); o[p + 1] = T.DataUtils.toHalfFloat(g); o[p + 2] = T.DataUtils.toHalfFloat(b); o[p + 3] = 15360; }
+  const t = new T.DataTexture(o, W, H, T.RGBAFormat, T.HalfFloatType); t.wrapS = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; s.forEach(v => v.multiplyScalar(Math.PI / sum)); return { t, s };
+}
+const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: LOW ? 80 : 150, mode: 'practical', shadowMapSize: LOW ? 512 : 1024, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
 csm.fade = true; gfx.csm = csm;
 csm.lights.forEach((l, i) => { l.shadow.normalBias = [.02, .05, .12][i]; l.shadow.radius = 1.6; });
 const hemi = new T.HemisphereLight(0xfff6ea, 0x6b5a7a, .25); scene.add(hemi);
@@ -47,10 +56,10 @@ const sunCol = new T.Color(), skyCol = new T.Color(), sunDir = new T.Vector3(0, 
 gfx.sunDir = sunDir;
 gfx.skies = sky; let envNow = null;
 // one call describes the whole sky light; sky.js works the values out from the clock and the weather
-gfx.setSky = o => { gfx.night = o.night; const e = o.night ? sky.night.env : sky.day.env; if (e !== envNow) scene.environment = envNow = e; scene.environmentIntensity = o.env; hemi.intensity = o.hemi; hemi.color.copy(o.hemiC); sunDir.copy(o.dir); csm.lightDirection.copy(sunDir).negate(); sunCol.copy(o.col); gfx.sunI = o.I; csm.lights.forEach(l => { l.color.copy(sunCol); l.intensity = o.I; }); skyCol.copy(o.sky); scene.fog ??= new T.Fog(0, 160, 620); scene.fog.color.copy(o.fog); scene.fog.far = o.fogFar; scene.fog.near = o.fogFar * .26; gfx.expo = o.expo; gfx.expoIn = o.expoIn; };
+gfx.setSky = o => { gfx.night = o.night; const S = o.night ? sky.night : sky.day, e = LOW ? S.lite : S.env; if (e !== envNow) { envNow = e; if (LOW) { U.uSky.value = e.t; e.s.forEach((v, i) => U.uSH.value[i].copy(v)); } else scene.environment = e; } scene.environmentIntensity = U.uSkyI.value = o.env; hemi.intensity = o.hemi; hemi.color.copy(o.hemiC); sunDir.copy(o.dir); csm.lightDirection.copy(sunDir).negate(); sunCol.copy(o.col); gfx.sunI = o.I; csm.lights.forEach(l => { l.color.copy(sunCol); l.intensity = o.I; }); skyCol.copy(o.sky); scene.fog ??= new T.Fog(0, 160, 620); scene.fog.color.copy(o.fog); scene.fog.far = o.fogFar; scene.fog.near = o.fogFar * .26; gfx.expo = o.expo; gfx.expoIn = o.expoIn; };
 
 /* ---------- pooled point lights: many virtual lights, five real ones ---------- */
-const POOL = Array.from({ length: 5 }, () => { const l = new T.PointLight(0xffffff, 0, 12, 1.4); scene.add(l); return l; });
+const POOL = Array.from({ length: LOW ? 3 : 5 }, () => { const l = new T.PointLight(0xffffff, 0, 12, 1.4); scene.add(l); return l; });
 export function vLight(c, i, d) { const v = { isV: true, color: new T.Color(c), intensity: i, distance: d, position: new T.Vector3(), k: 5 }; gfx.vlights.push(v); return v; }
 function updateLights() {
   // pick the closest few without allocating anything
@@ -69,8 +78,13 @@ export function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTar
 const rt = (type = T.HalfFloatType, o = {}) => new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, ...o });
 
 const rtScene = rt(T.HalfFloatType, { depthBuffer: true, samples: QUAL.low ? 0 : 4 }); rtScene.depthTexture = new T.DepthTexture(4, 4, T.FloatType);
+if (LOW) { rtScene.texture.format = T.RGBFormat; rtScene.texture.internalFormat = 'R11F_G11F_B10F'; } // half the memory traffic, and nothing reads its alpha
+
 const rtAO = rt(), rtAO2 = rt(), rtVol = rt(), rtA = rt(), rtB = rt(), rtObjVel = rt(T.HalfFloatType, { depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtVel = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }), rtTile = rt(T.HalfFloatType, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .22, .55, 1.6);
+// nearest things first: whatever they cover is then never coloured in. Objects made of many joined parts have no single place, so their bounding sphere is measured
+{ const c = new T.Vector3(), dist = o => { if (o._sf === fr) return o._sd; o._sf = fr; const g = o.geometry, s = !o.isInstancedMesh && !o.isSkinnedMesh && (g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere)); let d; if (!s) d = o.isSkinnedMesh ? 0 : 40; else { const r = s.radius * o.matrixWorld.getMaxScaleOnAxis(); d = r > 40 ? 90 + r : Math.max(0, c.copy(s.center).applyMatrix4(o.matrixWorld).distanceTo(camera.position) - r); } return o._sd = d < 6 ? 0 : d < 14 ? 1 : d < 30 ? 2 : d < 60 ? 3 : 4 + (d > 90); };
+  if (LOW) renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || dist(a.object) - dist(b.object) || a.material.id - b.material.id || a.z - b.z || a.id - b.id); }
 
 /* ---------- volumetrics: shadow-mapped god rays + raymarched smoke/fire ---------- */
 const NS = 6;
@@ -278,9 +292,9 @@ const cubeRT = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType, generat
 camera.layers.enable(4);
 const cube = new T.CubeCamera(.3, 400, cubeRT); cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); scene.add(cube);
 let face = 0, primed = false, fresh = 7, cubeLit = 0; const cubeAt = new T.Vector3(1e6, 0, 0);
-gfx.cubeTex = cubeRT.texture;
+gfx.cubeTex = LOW ? null : cubeRT.texture;
 function updateCube() {
-  const h = gfx.hero; if (!h) return; const on = FX.reflections && h.g.visible && h.g.position.distanceTo(camera.position) < 60;
+  const h = gfx.hero; if (!h || LOW) return; const on = FX.reflections && h.g.visible && h.g.position.distanceTo(camera.position) < 60;
   h.setEnv(FX.reflections && primed ? cubeRT.texture : null); if (!on) return;
   // a parked car keeps its reflections: one of the six sides is renewed now and then, all of them quickly after it has moved or the light has changed
   const lit = gfx.sunI + sunDir.x * 9 + (gfx.night ? 50 : 0); if (h.g.position.distanceToSquared(cubeAt) > .01 || Math.abs(lit - cubeLit) > .12) { cubeAt.copy(h.g.position); cubeLit = lit; fresh = 7; } if (primed && fresh <= 0 && fr % 20) return; if (primed && fr & 1) return; fresh--;
@@ -292,32 +306,33 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, QUAL.low ? 1.45 : 1.5), nw = Math.max(2, cw * s | 0), nh = Math.max(2, ch * s | 0); if (nw === W && nh === H) return;
+  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, LOW ? 1.25 : 1.5), k = LOW ? Math.min(1, Math.sqrt(56e4 * gfx.scale ** 2 / (cw * ch * s * s))) : 1, nw = Math.max(2, cw * s * k | 0), nh = Math.max(2, ch * s * k | 0); /* weak chips: never more than 0.56 million pixels, the browser enlarges the picture */ if (nw === W && nh === H) return;
   renderer.setPixelRatio(1); renderer.setSize(nw, nh, false); W = nw; H = nh;
   [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
   resU.value.set(W, H); finM.uniforms.px.value.set(1 / W, 1 / H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
   camera.aspect = cw / ch; camera.updateProjectionMatrix(); csm.updateFrustums();
 }
-const fixed = qs.has('fixed'); let slow = 0, fast = 0, tier = 0; gfx.auto = true;
+const fixed = qs.has('fixed'); if (LOW && !fixed) gfx.scale = .85; let slow = 0, fast = 0, tier = 0; gfx.auto = true;
 // when lowering the resolution is not enough, give up the most expensive effects one step at a time
 const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; if (!QUAL.low) csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }), first = true; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }];
 // thermal guard: a phone that was fast and slowly gets slower is heating up, so ask less of it before it throttles hard
 let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0; gfx.far = 1;
 function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } gfx.scale = Math.max(.5, gfx.scale * .85); if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; resize(); } }
+// a device that is still slow with everything turned down starts with the light version on its next visit
 function adapt(ms) {
   if (!fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
   gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
   // on land the aim is 60 a second: a slightly smaller picture is enough for that on most devices. The sea (z = 3000) keeps its own, gentler rule
   if (gfx.frameMs > 18 && gfx.frameMs <= 25 && gfx.scale > .84 && camera.position.z < 1500) { fast = 0; if (++slow > 90) { slow = 0; gfx.scale = Math.max(.84, gfx.scale - .08); resize(); } return; }
-  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 14 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
+  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 10 : LOW ? 24 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } else if (!LOW && gfx.auto && gfx.frameMs > 40) { try { localStorage.setItem('slowchip', '1'); } catch { /* private window */ } } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
 }
 
 /* ---------- frame ---------- */
 const calmP = new T.Vector3(1e6, 0, 0), calmQ = new T.Quaternion(), calmS = new T.Vector3(); let calmN = 0;
 // an object that has not moved keeps its matrix, and so does everything attached to it. Most of the 4,000 things in town never move
 T.Object3D.prototype.updateMatrix = function () { const p = this.position, q = this.quaternion, s = this.scale, k = this._still; if (k && k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z && k[6] === q.w && k[7] === s.x && k[8] === s.y && k[9] === s.z && this._under === this.parent && this._mat === this.matrix && k[10] === this.matrix.elements[12] && k[11] === this.matrix.elements[0]) return; const n = k || (this._still = new Float64Array(12)); n[0] = p.x; n[1] = p.y; n[2] = p.z; n[3] = q.x; n[4] = q.y; n[5] = q.z; n[6] = q.w; n[7] = s.x; n[8] = s.y; n[9] = s.z; this._under = this.parent; this._mat = this.matrix; this.matrix.compose(p, q, s); n[10] = this.matrix.elements[12]; n[11] = this.matrix.elements[0]; this.matrixWorldNeedsUpdate = true; };
-const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let fr = 0, first = true, lastFov = 0, eye = 1.15;
-const picked = []; const byD = (a, b) => a.d - b.d; function pickNear(list, n, max) { picked.length = 0; for (const s of list) if (s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max) picked.push(s); picked.sort(byD); if (picked.length > n) picked.length = n; return picked; }
+const VP = new T.Matrix4(), v0 = new T.Vector3(), sz = [2, 4, 8]; let first = true, lastFov = 0, eye = 1.15;
+const picked = []; const byD = (a, b) => a.d - b.d; const sball = new T.Sphere(), sfr = new T.Frustum(), seen = q => { sfr.setFromProjectionMatrix(VP); sball.center.copy(q.pos); sball.center.y += q.h * .5; sball.radius = q.h * .8; return sfr.intersectsSphere(sball); }; function pickNear(list, n, max) { picked.length = 0; for (const s of list) if (s.on !== false && (s.d = s.pos.distanceTo(camera.position)) < max) picked.push(s); picked.sort(byD); if (picked.length > n) picked.length = n; return picked; }
 gfx.render = (dt, now) => {
   fr++; gfx.t += dt; time.value = gfx.t; adapt(dt * 1000); renderer.info.reset();
   if (camera.fov !== lastFov) { lastFov = camera.fov; camera.updateProjectionMatrix(); csm.updateFrustums(); }
@@ -326,7 +341,7 @@ gfx.render = (dt, now) => {
   csm.update(); csm.getExtendedBreaks(U.CSM_cascades.value); U.cameraNear.value = camera.near; U.shadowFar.value = Math.min(camera.far, csm.maxFar);
   // while the view and the sun stand still the two wide shadow maps would come out the same, so they are only renewed now and then for people and cars in the distance
   const calm = camera.position.distanceToSquared(calmP) < 1e-5 && 1 - Math.abs(camera.quaternion.dot(calmQ)) < 1e-7 && sunDir.dot(calmS) > .9999999; if (!calm) { calmP.copy(camera.position); calmQ.copy(camera.quaternion); calmS.copy(sunDir); calmN = 0; } else calmN++;
-  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (!first && i && calmN > 8 && (fr + i * 6) % 12) return; if (first || (calmN > 8 && i) || (QUAL.low ? [0, 1, 0, 2][fr & 3] === i : (i === 0 && (!gfx.lazy || fr & 1)) || fr % (gfx.indoor ? 9 : 3) === i)) l.shadow.needsUpdate = true; });
+  csm.lights.forEach((l, i) => { l.castShadow = true; l.shadow.intensity = FX.shadows; l.shadow.autoUpdate = false; if (!first && i && calmN > 8 && (fr + i * 6) % 12) return; if (first || (calmN > 8 && i) || (LOW ? fr % 6 === (i ? 3 : 0) || !i && fr % 3 === 0 : (i === 0 && (!gfx.lazy || fr & 1)) || fr % (gfx.indoor ? 9 : 3) === i)) l.shadow.needsUpdate = true; });
   renderer.shadowMap.needsUpdate = true;
   U.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse); U.uPom.value = FX.pom; U.uFlake.value = FX.flake; U.uLeaf.value = FX.leaf;
   U.uTime.value = gfx.t; U.uSunW.value.copy(sunDir); U.uSunC.value.copy(sunCol).multiplyScalar(gfx.night ? .6 : gfx.sunI);
@@ -340,15 +355,14 @@ gfx.render = (dt, now) => {
   // the swimming pool is drawn on top of a copy of the finished frame so it can refract and absorb it
   let base = rtScene; if (gfx.pool?.visible) { copyM.uniforms.t.value = rtScene.texture; pass(copyM, rtB); gfx.pool.draw(rtB); base = rtB; } compM.uniforms.tScene.value = base.texture;
   if (FX.ao) { aoM.uniforms.pr.value = .5 / Math.tan(camera.fov * Math.PI / 360); pass(aoM, rtAO2); pass(aoB, rtAO); } compM.uniforms.aoOn.value = FX.ao ? 1 : 0;
-  const vol = FX.godrays || FX.smoke;
+  const puffs = FX.smoke ? pickNear(gfx.smoke, LOW ? 2 : NS, LOW ? 45 : 130) : []; let vol = FX.godrays || puffs.length > 0; if (LOW && vol) { vol = false; for (const q of puffs) if (seen(q)) vol = true; }
   if (vol) {
     const u = volM.uniforms; csm.lights.forEach((l, i) => { if (l.shadow.map) u['sm' + i].value = l.shadow.map.texture; u.sM.value[i].copy(l.shadow.matrix); });
     u.rays.value = FX.godrays ? 1 : 0; u.sunI.value = gfx.night ? .5 : gfx.sunI * .91; u.frame.value = 0;
-    const s = FX.smoke ? pickNear(gfx.smoke, NS, 130) : []; s.sort((a, b) => b.d - a.d); u.sN.value = s.length; s.forEach((q, i) => { u.sP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.sQ.value[i].set(q.h, q.dens, q.fire ? 1 : 0, q.phase || 0); });
+    const s = puffs; s.sort((a, b) => b.d - a.d); u.sN.value = s.length; s.forEach((q, i) => { u.sP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.sQ.value[i].set(q.h, q.dens, q.fire ? 1 : 0, q.phase || 0); });
     pass(volM, rtVol);
   }
-  { const u = compM.uniforms, h = FX.haze ? pickNear(gfx.heat, NH, 60) : []; u.hN.value = h.length; h.forEach((q, i) => { u.hP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.hQ.value[i].set(q.h, q.k, 0, 0); }); u.volOn.value = vol ? 1 : 0; u.mirage.value = FX.haze && !gfx.night && U.uRain.value < .1 ? 1 : 0; pass(compM, rtA); }
-  let src = rtA;
+  let src = rtA; if (LOW && !vol && !FX.haze) src = base; else { const u = compM.uniforms, h = FX.haze ? pickNear(gfx.heat, NH, 60) : []; u.hN.value = h.length; h.forEach((q, i) => { u.hP.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.r); u.hQ.value[i].set(q.h, q.k, 0, 0); }); u.volOn.value = vol ? 1 : 0; u.mirage.value = FX.haze && !gfx.night && U.uRain.value < .1 ? 1 : 0; pass(compM, rtA); }
   if (FX.blur) {
     moversBefore(); renderer.setRenderTarget(rtObjVel); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(velScene, camera);
     pass(velM, rtVel); pass(tileM, rtTile); blurM.uniforms.k.value = .55 * Math.min(2, (1 / 60) / Math.max(dt, .004)) ; pass(blurM, rtB); src = rtB;
@@ -361,8 +375,19 @@ gfx.render = (dt, now) => {
 gfx.resetHistory = () => { first = true; };
 gfx.programs = () => renderer.info.programs.map(p => p.name + '|' + p.cacheKey);
 // hand every shader to the driver at once so it can compile them on several threads
+// a material shared by single objects and repeated ones makes three.js look its shader up again on every change between them: the repeated ones get a twin
+function twins() {
+  const by = new Map(), made = new Map(); scene.traverse(o => { const m = o.material; if (m?.isMeshStandardMaterial) (by.get(m) || by.set(m, []).get(m)).push(o); });
+  for (const [m, l] of by) { if (m.transparent || m.emissive?.getHex() || l.some(o => o.userData.dyn)) continue; const kind = o => (o.isInstancedMesh ? o.instanceColor ? 2 : 1 : 0), ks = new Set(l.map(kind)); if (ks.size < 2) continue;
+    for (const o of l) { const k = kind(o); if (!k) continue; const id = m.uuid + k; let c = made.get(id); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.forceSinglePass = true; made.set(id, c); } o.material = c; } }
+}
+// the same for the shadows: three.js draws all of them with one material, so skinned and repeated objects get their own copy (cut-out leaves and hair already have one each)
+const shade = [0, 1, 2, 3].map(() => new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }));
+for (const C of [T.SkinnedMesh, T.InstancedMesh]) Object.defineProperty(C.prototype, 'customDepthMaterial', { get() { const m = this.material; if (Array.isArray(m) || m.displacementMap || m.alphaTest > 0 && (m.map || m.alphaMap)) return undefined; return shade[this.isInstancedMesh ? this.instanceColor ? 1 : 0 : this.morphTargetInfluences ? 3 : 2]; } });
 gfx.compile = async progress => {
-  if (gfx.hero) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
+  twins();
+  if (LOW) scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture && m[k].anisotropy > 2) m[k].anisotropy = 2; });
+  if (gfx.hero && !LOW) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
   const vis = []; scene.traverse(o => { if (!o.visible) { vis.push(o); o.visible = true; } }); csm.lights.forEach(l => { l.castShadow = true; }); renderer.setRenderTarget(rtScene);
   scene.traverse(o => { const m = o.material; if (m && m.transparent && m.side === T.DoubleSide) m.forceSinglePass = true; }); const mats = renderer.compile(scene, camera); vis.forEach(o => { o.visible = false; }); renderer.setRenderTarget(null); const total = mats.size; let left = [...mats];
   for (const t0 = performance.now(); left.length && performance.now() - t0 < 60000;) { await new Promise(r => setTimeout(r, 30)); left = left.filter(m => { const p = renderer.properties.get(m).currentProgram; return p && !p.isReady(); }); progress?.(1 - left.length / total); }

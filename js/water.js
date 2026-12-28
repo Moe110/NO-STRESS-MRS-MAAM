@@ -2,6 +2,7 @@
 // The nearest pool/pond/fountain owns the simulation; others fall back to gentle procedural waves.
 import * as T from 'three';
 import { gfx, scene, camera, renderer, fsMat, pass, FX } from './gfx.js';
+import { QUAL } from './materials.js';
 
 const N = 256, mk = () => new T.WebGLRenderTarget(N, N, { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
 let a = mk(), b = mk(); const drops = Array.from({ length: 6 }, () => new T.Vector4());
@@ -13,7 +14,7 @@ void main(){ vec2 e = asp / ${N}.; vec4 c = texture2D( t, vUv );   // r = height
   for ( int i = 0; i < 6; i ++ ) { if ( i >= n ) break; vec2 q = ( vUv - d[i].xy ) / asp; c.r += d[i].w * exp( - dot( q, q ) / ( d[i].z * d[i].z ) ); }
   if ( round > .5 && length( vUv - .5 ) > .495 ) c = vec4( 0. );
   gl_FragColor = vec4( clamp( c.rg, - 1., 1. ), 0., 1. ); }`, { precision: 'highp' });
-const reflRT = new T.WebGLRenderTarget(640, 400, { type: T.HalfFloatType, samples: 2 }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
+const reflRT = new T.WebGLRenderTarget(QUAL.low ? 320 : 640, QUAL.low ? 200 : 400, { type: T.HalfFloatType, samples: QUAL.low ? 0 : 2 }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
 let active = null; const queue = [];
 
 export function addWater(o) { // {x,z,y,w,d,round,color,jets}
@@ -66,6 +67,6 @@ export function mirror(y, target, tm, far = 400, box) { box ? rcam.layers.disabl
 gfx.postRender = () => { // mirror the scene for next frame
   if (!active || !FX.water || !FX.reflections) { if (active) active.m.uniforms.ro.value = 0; return; }
   const y = active.pos.y; pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph) || active.pos.distanceTo(camera.position) > 70) return;
-  if (active === shownIn && odd++ % (gfx.lazy ? 4 : 2)) return; shownIn = active;
+  if (active === shownIn && odd++ % (QUAL.low ? 6 : gfx.lazy ? 4 : 2)) return; shownIn = active;
   mirror(y, reflRT, texM, 400, [active.x - active.w / 2, active.z - active.d / 2, active.x + active.w / 2, active.z + active.d / 2]); active.m.uniforms.ro.value = 1;
 };

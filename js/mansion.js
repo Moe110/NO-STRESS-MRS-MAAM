@@ -1,7 +1,7 @@
 // The mansion: a brick and limestone house on a solid stone base, with a terrace, a pool to swim in, two furnished floors and a sweeping staircase.
 import * as T from 'three';
 import { scene, gfx, vLight } from './gfx.js';
-import { POOL, scanMat, register } from './materials.js';
+import { POOL, scanMat, register, QUAL } from './materials.js';
 import { inPool, bed } from './pool.js';
 import { place, roomProps } from './house.js';
 import { scatter } from './assets.js';
@@ -248,5 +248,5 @@ function clothShell() { const g = new T.CylinderGeometry(.19, .46, 1.25, 30, 8, 
 export function showMansion(x, y, z) {
   const r = roomAt2(x, y, z), near = !r && y > 2.4 && z < 40, key = r ? r[0] + (r[0] === 'foyer' ? (y > 5.6 ? 'u' : 'd') : '') : near ? 'terrace' + (x > 20 ? 'r' : x < -20 ? 'l' : '') : Math.abs(x) < 60 && z < 60 ? 'street' : Math.abs(x) < 120 && z < 105 ? 'far' : 'gone'; if (key === shown) return r; shown = key;
   const set = new Set(); if (r) { set.add(r[0]); for (const n of LINK[r[0]]) { const o = ROOMS2.find(q => q[0] === n); if (r[0] !== 'foyer' || (y > 5.6 ? true : o.y0 < 5)) set.add(n); } if (r[0] === 'foyer' && y > 5.6) for (const n of ['dining', 'music']) set.delete(n); } else if (near) for (const n of ['foyer', 'salon', 'chef']) set.add(n);
-  for (const q of ROOMS2) { const v = set.has(q[0]); up[q[0]].visible = v; const p = roomProps['m:' + q[0]]; if (p) p.visible = v; } if (roomProps['m:out']) roomProps['m:out'].visible = key !== 'far' && key !== 'gone'; up.terrace.visible = key !== 'gone'; cards[0].visible = !r && !near; cards[1].visible = !r; return r; }
+  for (const q of ROOMS2) { const v = set.has(q[0]); up[q[0]].visible = v; const p = roomProps['m:' + q[0]]; if (p) p.visible = v; } if (roomProps['m:out']) roomProps['m:out'].visible = key !== 'far' && key !== 'gone'; up.terrace.visible = key !== 'gone' && (key !== 'far' || !QUAL.low); cards[0].visible = !r && !near; cards[1].visible = !r; return r; }
 let lit = -1; export function mansionLight(n) { if (!M2.card || Math.abs(n - lit) < .01) return; lit = n; for (const [m, i] of night) m.emissiveIntensity = i * n + (m === night[0][0] ? .12 : .04) * (1 - n); M2.wash.uniforms.k.value = 1.15 * n; M2.card.emissiveIntensity = .1 + 1.15 * n; M2.cove.emissiveIntensity = 1.5 + 1.3 * n; }

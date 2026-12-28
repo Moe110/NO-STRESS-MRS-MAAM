@@ -5,7 +5,7 @@ import { QUAL, CHIP } from './materials.js';
 export function watchSpeed() {
   if (QUAL.lite || new URLSearchParams(location.search).has('fixed')) return; const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } }; if (get('slowtip') === CHIP + QUAL.low) return;
   let t0 = performance.now(), last = t0, n = 0;
-  const f = t => { if (document.hidden || gfx.cap || t - last > 6000) { t0 = t; n = 0; } last = t; n++; if (t - t0 > 6000) { if ((t - t0) / n > 40) return tell(1000 * n / (t - t0)); t0 = t; n = 0; } requestAnimationFrame(f); }; requestAnimationFrame(f);
+  const f = t => { if (document.hidden || gfx.cap || t - last > 6000) { t0 = t; n = 0; } last = t; n++; if (gfx.auto && !QUAL.full && !QUAL.low && gfx.level < gfx.levels && t - t0 > 6000) { t0 = t; n = 0; } /* first let the picture adapt by itself */ if (t - t0 > 6000) { if ((t - t0) / n > 40) return tell(1000 * n / (t - t0)); t0 = t; n = 0; } requestAnimationFrame(f); }; requestAnimationFrame(f);
   function tell(fps) {
     const pc = QUAL.small && /Windows/.test(navigator.userAgent), d = document.createElement('div'); d.className = 'glass'; d.id = 'slowtip'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'The game is running slowly');
     d.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;width:min(400px,calc(100vw - 28px));max-height:calc(100% - 28px);overflow:auto;border-radius:24px;padding:18px;font-size:14px;line-height:1.45;--glass:rgba(30,26,24,.9)';

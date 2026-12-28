@@ -12,7 +12,7 @@ export const CHIP = (() => { try { const g = document.createElement('canvas').ge
 const small = /Intel(?!.*\bArc)|Radeon(\(TM\)|\(R\))? (Graphics|Vega|R\d)|Vega \d|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(CHIP) && !/NVIDIA|GeForce|Radeon RX|Radeon Pro/i.test(CHIP);
 // low: fewer people, blades and drops (phones, to save memory). lite: the simplified picture, only when somebody picks Light in the settings
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
-export const QUAL = { small, phone, lite: wanted === 'low', low: wanted === 'low' || wanted === 'auto' && phone };
+export const QUAL = { small, phone, full: wanted === 'high', lite: wanted === 'low', low: wanted === 'low' || wanted === 'auto' && phone };
 export const CASCADES = QUAL.lite ? 2 : 3;
 export const U = {
   CSM_cascades: { value: Array.from({ length: CASCADES }, () => new T3.Vector2()) },

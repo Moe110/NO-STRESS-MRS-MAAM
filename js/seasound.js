@@ -13,7 +13,7 @@ export const whee = up => glide(up ? 380 : 1150, up ? 1250 : 330, .5, .04, 'sine
 export const zing = () => { for (let i = 0; i < 6; i++) glide(900 + i * 130, 1500 + R() * 700, .05, .035, 'square', { delay: i * .035 }); };
 export const plinks = (l, v = .055, gap = .09) => l.forEach((f, i) => { glide(f, f, .3, v, 'triangle', { delay: i * gap }); glide(f * 3.98, f * 3.98, .09, v * .3, 'sine', { delay: i * gap }); });
 // talking: a short run of nonsense syllables, each voice with its own height, speed and colour
-const VOICE = { bob: [430, .075, 'triangle', .05, 1.5], star: [135, .15, 'triangle', .075, 1.15], boss: [170, .1, 'sawtooth', .04, 1.3], squid: [255, .12, 'square', .024, .8], folk: [300, .09, 'triangle', .045, 1.25] };
+const VOICE = { bob: [430, .075, 'triangle', .05, 1.5], star: [135, .15, 'triangle', .075, 1.15], boss: [170, .1, 'sawtooth', .04, 1.3], squid: [255, .12, 'square', .024, .8], pearl: [470, .1, 'triangle', .055, 1.6], sandy: [345, .1, 'triangle', .055, 1.35], pip: [215, .11, 'square', .02, 1.02], plank: [610, .06, 'sawtooth', .03, 1.4], folk: [300, .09, 'triangle', .045, 1.25] };
 export function chat(kind, text, at, o = {}) { const [f, len, type, v, up] = VOICE[kind] || VOICE.folk, n = Math.min(9, Math.max(2, Math.round(text.length / 6))), base = kind in VOICE ? f : f * (.75 + R() * .6); for (let i = 0; i < n; i++) { const a = base * (.86 + R() * .3); glide(a, a * (i === n - 1 && text.endsWith('?') ? 1.5 : 1 + (up - 1) * (R() - .25)), len * .95, v, type, { delay: (o.delay || 0) + i * len * 1.15, at, voice: true }); } }
 export const putter = (on, speed = 0, gas = 0, air = false) => bed('putter', on, speed, gas, air);
 export const deep = (on, dry) => bed('deep', on, dry ? .35 : 1);

@@ -6,12 +6,14 @@ import { CSMShader } from 'three/addons/csm/CSMShader.js';
 import { GAR } from './garplan.js';
 
 // extra per-program features can be switched off for weak chips
-// chosen in the settings sheet, or automatically: phones, tablets and computers whose browser runs on a small built-in graphics chip
+// chosen in the settings sheet
 const wanted = (() => { try { return new URLSearchParams(location.search).get('q') || localStorage.getItem('quality') || 'auto'; } catch { return 'auto'; } })();
 export const CHIP = (() => { try { const g = document.createElement('canvas').getContext('webgl', { powerPreference: 'high-performance' }), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return n; } catch { return ''; } })();
-const small = /Intel(?!.*\bArc)|Radeon(\(TM\)|\(R\))? (Graphics|Vega|R\d)|Vega \d|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(CHIP) && !/NVIDIA|GeForce|Radeon RX|Radeon Pro/i.test(CHIP), wasSlow = (() => { try { return localStorage.getItem('slowchip') === '1'; } catch { return false; } })();
-export const QUAL = { small, low: wanted === 'low' || (wanted === 'auto' && (small || wasSlow || matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900)) };
-export const CASCADES = QUAL.low ? 2 : 3;
+const small = /Intel(?!.*\bArc)|Radeon(\(TM\)|\(R\))? (Graphics|Vega|R\d)|Vega \d|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(CHIP) && !/NVIDIA|GeForce|Radeon RX|Radeon Pro/i.test(CHIP);
+// low: fewer people, blades and drops (phones, to save memory). lite: the simplified picture, only when somebody picks Light in the settings
+const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+export const QUAL = { small, phone, lite: wanted === 'low', low: wanted === 'low' || wanted === 'auto' && phone };
+export const CASCADES = QUAL.lite ? 2 : 3;
 export const U = {
   CSM_cascades: { value: Array.from({ length: CASCADES }, () => new T3.Vector2()) },
   cameraNear: { value: 0.1 },
@@ -232,11 +234,11 @@ export function register(mat, ext = {}) {
     let f = shader.fragmentShader;
     // cards (fur, feathers, hair) are lit with the normal of the body underneath, whichever side is seen
     if (ext.fur || ext.human?.kind === 'hair') f = f.replace('#include <normal_fragment_begin>', T3.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
-    const plain = QUAL.low && !mat.isMeshPhysicalMaterial && !ext.flake && (!ext.human || ext.human.kind === 'npc');
+    const plain = QUAL.lite && !mat.isMeshPhysicalMaterial && !ext.flake && (!ext.human || ext.human.kind === 'npc');
     if (ext.human && !plain) f = humanPatch(f, shader, ext.human);
-    f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', QUAL.low ? GI(ext.planar).split('#ifdef USE_ENVMAP').join('#if 1').replace('#include <lights_fragment_end>', LITE_END) : GI(ext.planar));
-    if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', QUAL.low ? MICRO_LITE() : MICRO);
-    if (QUAL.low) f = f.replace('#include <shadowmap_pars_fragment>', LITE_PARS).replace('#include <lights_fragment_begin>', plain ? PLAIN(ext.leaf || ext.fur) : LITE(ext.leaf || ext.human || ext.fur)).replace('#include <lights_fragment_maps>', '');
+    f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', QUAL.lite ? GI(ext.planar).split('#ifdef USE_ENVMAP').join('#if 1').replace('#include <lights_fragment_end>', LITE_END) : GI(ext.planar));
+    if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', QUAL.lite ? MICRO_LITE() : MICRO);
+    if (QUAL.lite) f = f.replace('#include <shadowmap_pars_fragment>', LITE_PARS).replace('#include <lights_fragment_begin>', plain ? PLAIN(ext.leaf || ext.fur) : LITE(ext.leaf || ext.human || ext.fur)).replace('#include <lights_fragment_maps>', '');
     else f = f.replace('#include <lights_fragment_begin>', LIGHTS(!ext.leaf && !ext.human && !ext.fur && !ext.flake));
     f = `#define USE_CSM 1\n#define CSM_CASCADES ${CASCADES}\n#define CSM_FADE\n` + f;
     if (plain) f = f.replace('#include <lights_physical_fragment>', PLAIN_MAT).replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\nuniform float uLeaf;');
@@ -249,7 +251,7 @@ export function register(mat, ext = {}) {
     if (ext.sea) f = seaPatch(f); if (ext.sand) f = sandPatch(f);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'x' + (QUAL.low ? (mat.isMeshPhysicalMaterial ? 'p' : 'q') + ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].map(k => (mat[k] && mat.map && mat[k].repeat.equals(mat.map.repeat) && mat[k].offset.equals(mat.map.offset) && mat[k].rotation === mat.map.rotation && mat[k].channel === mat.map.channel ? 1 : 0)).join('') : '') + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
+  mat.customProgramCacheKey = () => 'x' + (QUAL.lite ? (mat.isMeshPhysicalMaterial ? 'p' : 'q') + ['normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'alphaMap'].map(k => (mat[k] && mat.map && mat[k].repeat.equals(mat.map.repeat) && mat[k].offset.equals(mat.map.offset) && mat[k].rotation === mat.map.rotation && mat[k].channel === mat.map.channel ? 1 : 0)).join('') : '') + (ext.leaf ? 'L' : '') + (ext.pom ? 'P' : '') + (ext.flake ? 'F' + (ext.flake.fade ? 'g' : '') : '') + (ext.forged ? 'K' : '') + (ext.human?.card ? 'c' : '') + (ext.fur ? 'U' : '') + (ext.hole ? 'H' : '') + (ext.wall ? 'W' : '') + (ext.planar ? 'R' : '') + (ext.drops ? 'D' : '') + (ext.sea ? 'S' : '') + (ext.sand ? 'N' : '') + (ext.human ? 'M' + ext.human.kind : '');
   return mat;
 }
 
@@ -424,7 +426,7 @@ export function scanTex(name, srgb) {
   if (scanned[name]) return scanned[name];
   if (cache[name]) return cache[name];
   const src = `assets/tex/${name}.webp`, t = loader.load(src, undefined, undefined, () => again(0)), again = i => { if (i < 6) setTimeout(() => loader.load(src + '?r=' + i, n => { t.image = n.image; t.needsUpdate = true; }, undefined, () => again(i + 1)), pause(i)); };
-  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = QUAL.low ? 2 : 8;
+  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = QUAL.lite ? 2 : 8;
   if (srgb) t.colorSpace = T3.SRGBColorSpace;
   return cache[name] = t;
 }

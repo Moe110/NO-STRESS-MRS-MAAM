@@ -5,6 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { U, CASCADES, QUAL } from './materials.js';
+import { buildBatches, checkBatches } from './batch.js';
 
 const qs = new URLSearchParams(location.search); let fr = 0;
 export const scene = new T.Scene();
@@ -15,8 +16,9 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.info.autoReset = false;
 
 export const FX = { shadows: 1, reflections: 1, water: 1, godrays: 1, smoke: 1, haze: 1, blur: 1, bloom: 1, pom: 1, flake: 1, leaf: 1, probes: 1, ao: 1 };
-if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0, reflections: 0 }); // a mirror draws the whole scene a second time: weak chips show the sky and the room instead
-const LOW = QUAL.low;
+if (QUAL.lite) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0, reflections: 0 }); // a mirror draws the whole scene a second time: weak chips show the sky and the room instead
+else if (QUAL.low) Object.assign(FX, { ao: 0, haze: 0, blur: 0, pom: 0, godrays: 0 }); // phones
+const LOW = QUAL.lite;
 export const gfx = { night: false, dark: false, t: 0, smoke: [], heat: [], waters: [], movers: [], vlights: [], scale: 1, focus: new T.Vector3(), hero: null, frameMs: 16 };
 
 /* ---------- sky + sun ---------- */
@@ -48,7 +50,7 @@ function skyLite(d, w, h) {
     const p = ((H - 1 - y) * W + x) * 4; o[p] = T.DataUtils.toHalfFloat(r); o[p + 1] = T.DataUtils.toHalfFloat(g); o[p + 2] = T.DataUtils.toHalfFloat(b); o[p + 3] = 15360; }
   const t = new T.DataTexture(o, W, H, T.RGBAFormat, T.HalfFloatType); t.wrapS = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; s.forEach(v => v.multiplyScalar(Math.PI / sum)); return { t, s };
 }
-const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: LOW ? 80 : 150, mode: 'practical', shadowMapSize: LOW ? 512 : 1024, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
+const csm = new CSM({ camera, parent: scene, cascades: CASCADES, maxFar: LOW ? 80 : 150, mode: 'practical', shadowMapSize: LOW ? 512 : QUAL.low ? 1024 : 2048, lightDirection: new T.Vector3(-1, -1, -1).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 420, lightMargin: 120, shadowBias: -.00025 });
 csm.fade = true; gfx.csm = csm;
 csm.lights.forEach((l, i) => { l.shadow.normalBias = [.02, .05, .12][i]; l.shadow.radius = 1.6; });
 const hemi = new T.HemisphereLight(0xfff6ea, 0x6b5a7a, .25); scene.add(hemi);
@@ -306,7 +308,7 @@ function updateCube() {
 /* ---------- sizing + adaptive resolution ---------- */
 let W = 1, H = 1;
 export function resize() {
-  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, LOW ? 1.25 : 1.5), k = LOW ? Math.min(1, Math.sqrt(56e4 * gfx.scale ** 2 / (cw * ch * s * s))) : 1, nw = Math.max(2, cw * s * k | 0), nh = Math.max(2, ch * s * k | 0); /* weak chips: never more than 0.56 million pixels, the browser enlarges the picture */ if (nw === W && nh === H) return;
+  const box = renderer.domElement.parentElement, cw = box?.clientWidth || innerWidth, ch = box?.clientHeight || innerHeight, s = gfx.scale * Math.min(devicePixelRatio || 1, LOW ? 1.25 : QUAL.low ? 1.5 : 2), k = LOW ? Math.min(1, Math.sqrt(56e4 * gfx.scale ** 2 / (cw * ch * s * s))) : 1, nw = Math.max(2, cw * s * k | 0), nh = Math.max(2, ch * s * k | 0); /* weak chips: never more than 0.56 million pixels, the browser enlarges the picture */ if (nw === W && nh === H) return;
   renderer.setPixelRatio(1); renderer.setSize(nw, nh, false); W = nw; H = nh;
   [rtScene, rtA, rtB, rtObjVel, rtVel].forEach(r => r.setSize(W, H)); rtVol.setSize(W >> 1, H >> 1); rtAO.setSize(W >> 1, H >> 1); rtAO2.setSize(W >> 1, H >> 1); aoM.uniforms.px.value.set(2 / W, 2 / H); aoB.uniforms.px.value.set(2 / W, 2 / H); gfx.res = resU.value; rtTile.setSize(Math.ceil(W / TILE), Math.ceil(H / TILE)); bloom.setSize(W, H);
   resU.value.set(W, H); finM.uniforms.px.value.set(1 / W, 1 / H); blurM.uniforms.tres.value.set(rtTile.width, rtTile.height); compM.uniforms.vpx.value.set(1 / rtVol.width, 1 / rtVol.height);
@@ -314,17 +316,16 @@ export function resize() {
 }
 const fixed = qs.has('fixed'); if (LOW && !fixed) gfx.scale = .85; let slow = 0, fast = 0, tier = 0; gfx.auto = true;
 // when lowering the resolution is not enough, give up the most expensive effects one step at a time
-const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; if (!QUAL.low) csm.lights.forEach((l, i) => { l.shadow.mapSize.setScalar(1024); l.shadow.map?.dispose(); l.shadow.map = null; }), first = true; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }];
+const STEPS = [() => { FX.ao = FX.blur = FX.haze = 0; }, () => { FX.godrays = 0; FX.pom = 0; gfx.lazy = true; }, () => { FX.reflections = 0; }, () => { FX.smoke = FX.bloom = 0; }, () => { gfx.far = .72; }];
 // thermal guard: a phone that was fast and slowly gets slower is heating up, so ask less of it before it throttles hard
 let heat = 0, best = 99, long = 16, warmT = 0; gfx.cool = 0; gfx.cap = 0; gfx.far = 1;
 function thermal(ms) { long += (ms - long) * .004; warmT += ms / 1000; if (warmT < 40) return; best = Math.min(best, long); heat = long > best * 1.38 && long > 19 ? heat + ms / 1000 : Math.max(0, heat - ms / 2000); if (heat > 20 && gfx.cool < 2) { gfx.cool++; heat = 0; best = long; warmT = 10; if (tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } gfx.scale = Math.max(.5, gfx.scale * .85); if (gfx.cool === 2 && !gfx.cap) gfx.cap = 30; resize(); } }
-// a device that is still slow with everything turned down starts with the light version on its next visit
 function adapt(ms) {
-  if (!fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
-  gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || document.hidden) return;
+  if (LOW && !fixed && gfx.auto && !document.hidden) thermal(ms); if (gfx.cap === 30) ms = Math.max(8, ms - 16);
+  gfx.frameMs += (ms - gfx.frameMs) * .05; if (fixed || !LOW || document.hidden) return; // the full picture is never turned down by itself, only the light version adapts
   // on land the aim is 60 a second: a slightly smaller picture is enough for that on most devices. The sea (z = 3000) keeps its own, gentler rule
   if (gfx.frameMs > 18 && gfx.frameMs <= 25 && gfx.scale > .84 && camera.position.z < 1500) { fast = 0; if (++slow > 90) { slow = 0; gfx.scale = Math.max(.84, gfx.scale - .08); resize(); } return; }
-  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 10 : LOW ? 24 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } else if (!LOW && gfx.auto && gfx.frameMs > 40) { try { localStorage.setItem('slowchip', '1'); } catch { /* private window */ } } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
+  if (gfx.frameMs > 25) { fast = 0; if (++slow > (gfx.frameMs > 60 ? 10 : LOW ? 24 : 60)) { slow = 0; if (gfx.scale > .62) { gfx.scale = Math.max(.6, gfx.scale - (gfx.frameMs > 45 ? .2 : .12)); resize(); } else if (gfx.auto && tier < STEPS.length) { STEPS[tier++](); gfx.tier = tier; } else if (gfx.scale > .45) { gfx.scale -= .08; resize(); } } } else if (gfx.frameMs < 14) { slow = 0; if (++fast > 400 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + .1); fast = 0; resize(); } } else slow = fast = 0;
 }
 
 /* ---------- frame ---------- */
@@ -348,7 +349,7 @@ gfx.render = (dt, now) => {
   gfx.preRender?.(dt); gfx.pool?.step(dt);
 
   // where everything stands is worked out once; the mirrors, shadows and reflections of this frame use the same answer
-  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
+  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; checkBatches();
   renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, camera);
 
   VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); iVP.value.copy(VP).invert(); camP.value.copy(camera.position); curVP.value.copy(VP); if (first) prevVP.value.copy(VP);
@@ -385,7 +386,7 @@ function twins() {
 const shade = [0, 1, 2, 3].map(() => new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }));
 for (const C of [T.SkinnedMesh, T.InstancedMesh]) Object.defineProperty(C.prototype, 'customDepthMaterial', { get() { const m = this.material; if (Array.isArray(m) || m.displacementMap || m.alphaTest > 0 && (m.map || m.alphaMap)) return undefined; return shade[this.isInstancedMesh ? this.instanceColor ? 1 : 0 : this.morphTargetInfluences ? 3 : 2]; } });
 gfx.compile = async progress => {
-  twins();
+  twins(); if (!qs.has('nobatch')) buildBatches(renderer, scene, camera);
   if (LOW) scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture && m[k].anisotropy > 2) m[k].anisotropy = 2; });
   if (gfx.hero && !LOW) { const hid = scene.children.filter(o => o.visible && !o.isLight); hid.forEach(o => { o.visible = false; }); for (let i = 0; i < 6; i++) { renderer.setRenderTarget(cubeRT, i); renderer.clear(); renderer.render(scene, cube.children[i]); } hid.forEach(o => { o.visible = true; }); primed = true; cubeRT.texture.needsPMREMUpdate = true; gfx.hero.setEnv(cubeRT.texture); }
   const vis = []; scene.traverse(o => { if (!o.visible) { vis.push(o); o.visible = true; } }); csm.lights.forEach(l => { l.castShadow = true; }); renderer.setRenderTarget(rtScene);

@@ -2,7 +2,7 @@
 // the roof that slides back over the rear window and the Egyptian number plates are made here.
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { register, paintMat } from './materials.js';
+import { register, paintMat, finish } from './materials.js';
 import { scene, addMover, gfx } from './gfx.js';
 import { A, bake } from './assets.js';
 import { wheelGeo } from './cars.js';
@@ -40,7 +40,7 @@ export function heroCar(color) {
   const g = new T.Group(), body = new T.Group(), roofG = new T.Group(), RC = [0, 1.2, -.38]; g.add(body); body.add(roofG); roofG.position.set(...RC); geo.roof.translate(-RC[0], -RC[1], -RC[2]);
   const D = { side: T.DoubleSide }, std = (c, o) => register(new T.MeshStandardMaterial({ color: c, roughness: .5, ...o })), glow = (c, e, k) => std(c, { emissive: e, emissiveIntensity: k, roughness: .15 });
   const fade = { uGB: { value: new T.Color(0x070709) }, uFade: { value: 0 } }, paint = paintMat(color, { fade });
-  const pane = (c, o) => register(new T.MeshPhysicalMaterial({ color: c, roughness: .03, transparent: true, opacity: o, clearcoat: 1, depthWrite: false, ...D }), { drops: 1 });
+  const pane = (c, o) => register(new T.MeshStandardMaterial({ color: c, roughness: .03, transparent: true, opacity: o, depthWrite: false, ...D }), { drops: 1 });
   const cabin = std(0xffffff, { vertexColors: true, roughness: .55, emissive: 0x332a18, emissiveIntensity: .1 }), spoke = std(0x141416, { metalness: .75, roughness: .3, ...D }), alloy = std(0x141416, { vertexColors: true, metalness: .75, roughness: .3, ...D });
   const silver = std(0xc6c9cd, { metalness: 1, roughness: .2, ...D }), glass = pane(0x07090c, .62);
   const MT = { paint, roof: paint, bits: paint, trim: std(0x101012, { roughness: .45, metalness: .2, ...D }), black: std(0x060607, { roughness: .8, ...D }), silver, window: glass, screen: pane(0x10181c, .16), cover: pane(0xaeb9c4, .12), head: glow(0xdfe6ee, 0xfff6e6, 1), drl: glow(0xdfe6ee, 0xf2f6ff, 3), tail: std(0xffffff, { map, emissiveMap: map, emissive: 0xff6a5a, emissiveIntensity: .3, roughness: .15, ...D }), badge: std(0x34363a, { map, transparent: true, depthWrite: false, metalness: .3, roughness: .3 }), crest: std(0xffffff, { map: crest, transparent: true, depthWrite: false, metalness: .5, roughness: .35 }) };
@@ -58,10 +58,9 @@ export function heroCar(color) {
   const alt = {}, wh = [[1, AXLE], [-1, AXLE], [1, -AXLE], [-1, -AXLE]].map(([s, z], i) => { const piv = new T.Group(), sp = new T.Group(), flip = new T.Group(); piv.position.set(s * TRACK, R, z); flip.rotation.y = s > 0 ? 0 : PI; add('tyre', tyre, flip); const own = [add('rim', spoke, flip), add('lip', silver, flip)], other = add('rim', alloy, flip, new T.BufferGeometry()); other.visible = false; add('disc', steel, flip); sp.add(flip); piv.add(sp); add('caliper', cal, piv, s > 0 ? geo.caliper : calR); g.add(piv); return { piv, sp, front: i < 2, y0: R, x0: TRACK, z0: z, side: s, own, other }; });
   let sw; { const f = new T.Group(); f.position.set(.36, .8, .33); f.rotation.x = -1.2; sw = new T.Group(); const a = [new T.TorusGeometry(.165, .015, 10, 40).rotateX(PI / 2), new T.CylinderGeometry(.05, .055, .03, 20)]; for (const r of [0, PI, PI / 2]) a.push(new T.BoxGeometry(.13, .012, .03).translate(.095, 0, 0).rotateY(-r)); const m = new T.Mesh(mergeGeometries(a.map(q => { q.deleteAttribute('uv'); return q.toNonIndexed(); })), MT.trim); m.castShadow = true; sw.add(m); const mk = new T.Mesh(new T.BoxGeometry(.026, .032, .032).translate(0, 0, .165), cal); sw.add(mk); f.add(sw); body.add(f); }
   { const m = std(0x17324a, { emissive: 0x6fa8ff, emissiveIntensity: .3, roughness: .2 }); mats.push(m); const s = new T.Mesh(new T.PlaneGeometry(.19, .1), m); s.position.set(0, .725, .372); s.rotation.set(-.2, PI, 0); body.add(s); }
-  scene.add(g); addMover(g); let cur, open = 0, goal = 0;
+  scene.add(g); addMover(g); let open = 0, goal = 0;
   const c = { id: 'porsche', name: 'Porsche', len: 4.36, wide: 1.88, spec: {}, tail: 2.2, pipe: .47, g, body, wh, sw, paint, mats, seat: { x: .36, y: 1.06, z: -.14 }, get open() { return open; },
-    setEnv(t) { if (t === cur) return; cur = t; mats.forEach(m => { m.envMap = t; m.envMapIntensity = 1; m.needsUpdate = true; }); },
-    setPaint(col, fin = 0, fd = false) { paint.color.set(col); paint.metalness = [.5, .7, .05, .1][fin]; paint.roughness = [.36, .24, .3, .62][fin]; paint.clearcoat = fin === 3 ? 0 : 1; fade.uFade.value = fd ? 1 : 0; },
+    setPaint(col, fin = 0, fd = false) { paint.color.set(col); finish(paint, fin); fade.uFade.value = fd ? 1 : 0; },
     setRims(style, col) { spoke.color.set(col); alloy.color.set(col); for (const w of wh) { w.own.forEach(m => { m.visible = !style; }); w.other.visible = !!style; if (style) w.other.geometry = alt[style] ??= wheelGeo(style, false, .37).translate(.032, 0, 0); } },
     glow(v) { cabin.emissiveIntensity = v; }, setTint(v) { glass.opacity = .3 + v * .7; }, setRoof(o) { goal = o ? 1 : 0; },
     lights(head, brake, left, right) { MT.drl.emissiveIntensity = head ? 7 : 2.2; MT.head.emissiveIntensity = head ? 9 : .3; MT.tail.emissiveIntensity = brake ? 7 : head ? 2 : .25; for (const [m, on] of [[sigL, left], [sigR, right]]) { m.emissiveIntensity = on ? 7 : 0; m.userData.rear.emissiveIntensity = on ? 7 : 0; } },

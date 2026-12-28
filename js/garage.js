@@ -2,7 +2,7 @@
 // Egyptian plates are made here. The cars are fetched one by one when she comes near; see CREDITS.md for who made them.
 import * as T from 'three';
 import { scene, renderer, addMover, vLight, gfx } from './gfx.js';
-import { register, paintMat, scanMat, U, QUAL } from './materials.js';
+import { register, paintMat, finish, scanMat, U, QUAL } from './materials.js';
 import { A, bake, fetchModel, prop } from './assets.js';
 import { Bag, mat, glow, canvas, texM, label } from './kit.js';
 import { plateTex } from './porsche.js';
@@ -22,8 +22,8 @@ export const CARS = {
   maybach: { name: 'Maybach', fp: [.375, 2.742, 0], rp: [.85, -2.64, 0], hl: [.74, .73, 2.52], tl: [.68, .89, -2.54], eye: [.38, 1.17, .1], spec: { m: 2350, pw: 200000, pull: 12600, top: 34, hcg: .42, tone: .78 }, pipe: .6 },
   avanza: { name: 'Avanza', fp: [.42, 2.066, 0], rp: [.85, -1.998, 0], hl: [.56, .67, 2.0], tl: [.67, 1, -2.0], eye: [.36, 1.4, .2], spec: { m: 1100, pw: 74000, pull: 5200, top: 26, hcg: .48, tone: 1.14 }, pipe: .4 } };
 
-/* ---- materials: every car uses the live reflections of the one she drives (the garage paints its own on top), so one set of shaders, made behind the loading screen, does for all ---- */
-const std = (c, o) => register(new T.MeshStandardMaterial({ color: c, roughness: .5, ...o })), pane = (c, o) => register(new T.MeshPhysicalMaterial({ color: c, roughness: .03, transparent: true, opacity: o, clearcoat: 1, depthWrite: false, ...D2 }), { drops: 1 });
+/* ---- materials: every car mirrors the sky map that was worked out once (the garage paints its own room on top), so one set of shaders, made behind the loading screen, does for all ---- */
+const std = (c, o) => register(new T.MeshStandardMaterial({ color: c, roughness: .5, ...o })), pane = (c, o) => register(new T.MeshStandardMaterial({ color: c, roughness: .03, transparent: true, opacity: o, depthWrite: false, ...D2 }), { drops: 1 });
 const kinds = map => ({ matte: std(0xffffff, { vertexColors: true, roughness: .78, ...D2 }), gloss: std(0xffffff, { vertexColors: true, roughness: .24, ...D2 }), metal: std(0xffffff, { vertexColors: true, metalness: 1, roughness: .24, ...D2 }), tex: std(0xffffff, { map, roughness: .5, metalness: .1, alphaTest: .4, ...D2 }) });
 const dot = canvas(64, 64, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); q.addColorStop(0, '#fff'); q.addColorStop(.16, 'rgba(255,255,255,.75)'); q.addColorStop(.45, 'rgba(255,255,255,.16)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, w, w); });
 const flare = c => { const m = new T.SpriteMaterial({ map: dot, color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending }); return m; };
@@ -44,10 +44,10 @@ function makeCar(id, file) {
   const lamp = (c, x, y, z, k) => { const m = flare(c), l = [1, -1].map(s => { const q = new T.Sprite(m); q.position.set(x * s, y, z - mid); q.scale.setScalar(k); q.visible = false; body.add(q); return q; }); return { m, l }; }, one = (c, x, y, z, k) => { const q = new T.Sprite(flare(c)); q.position.set(x, y, z - mid); q.scale.setScalar(k); q.visible = false; body.add(q); return q; };
   const [hx, hy, hz] = S.hl, [tx, ty, tz] = S.tl, head = lamp(0xfff4e0, hx, hy, hz + .1, .5), tail = lamp(0xff2a18, tx, ty, tz - .06, .34), sig = [1, -1].map(s => [one(0xff8a18, s * (hx + .08), hy - .03, hz + .08, .34), one(0xff8a18, s * (tx + .06), ty, tz - .07, .34)]);
   const blob = new T.Mesh(new T.PlaneGeometry(info.size[0] * 1.16, info.size[2] * 1.1).rotateX(-PI / 2), blobM); blob.position.y = .012; blob.renderOrder = 1; g.add(blob); g.traverse(o => { if (o.isMesh) o.castShadow = !!o.userData.sh; }); scene.add(g); addMover(g);
-  mats.forEach(m => { m.envMap = gfx.cubeTex; }); let cur = gfx.cubeTex, lit = -1; const track = (Math.abs(W[0][0]) + Math.abs(W[2][0])) / 2, hw = Math.max(...W.map(w => Math.abs(w[0]))) + .12;
+  let lit = -1; const track = (Math.abs(W[0][0]) + Math.abs(W[2][0])) / 2, hw = Math.max(...W.map(w => Math.abs(w[0]))) + .12;
   const c = { id, name: S.name, plain: true, factory, len: info.size[2], wide: hw * 2, tail: info.size[2] / 2, pipe: S.pipe, spec: { ...S.spec, wb: W[0][2] - W[2][2], tr: track * 2, rad: W[2][3], cw: hw, cl: info.size[2] / 2 }, g, body, wh, blob, sw: new T.Group(), paint, mats, open: 0, seat: { x: S.eye[0], y: S.eye[1], z: S.eye[2] - mid },
-    setEnv(t) { if (t === cur) return; cur = t; mats.forEach(m => { m.envMap = t; m.needsUpdate = true; }); }, setRims() {}, glow() {}, setRoof() {}, update() {},
-    setPaint(col, fin = 0, fd = false) { paint.color.set(col); paint.metalness = [.5, .7, .05, .1][fin]; paint.roughness = [.36, .24, .3, .62][fin]; paint.clearcoat = fin === 3 ? 0 : 1; fade.uFade.value = fd ? 1 : 0; }, setTint(v) { glass.opacity = .3 + v * .7; },
+    setRims() {}, glow() {}, setRoof() {}, update() {},
+    setPaint(col, fin = 0, fd = false) { paint.color.set(col); finish(paint, fin); fade.uFade.value = fd ? 1 : 0; }, setTint(v) { glass.opacity = .3 + v * .7; },
     lights(h, b, l, r) { const k = (h ? 1 : 0) + (b ? 2 : 0) + (l ? 4 : 0) + (r ? 8 : 0); if (k === lit) return; lit = k; for (const q of head.l) q.visible = h; head.m.color.setRGB(3.4, 3.1, 2.6); for (const q of tail.l) q.visible = h || b; tail.m.color.setRGB(b ? 5 : 1.5, b ? .3 : .09, b ? .16 : .05); for (const [s, on] of [[sig[0], l], [sig[1], r]]) for (const q of s) { q.visible = on; q.material.color.setRGB(3.6, 1.4, .12); } } };
   return c;
 }
@@ -77,7 +77,7 @@ export function makeGarage(G) {
   { const l = vLight(0xffdca8, 2.4, 13); l.position.set(X, 3, z1 + 2.2); l.nightOnly = true; }
   // hidden stand-ins, so every shader the cars need is made while the loading screen is up
   { const px = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); px.colorSpace = T.SRGBColorSpace; px.needsUpdate = true; const tri = new T.BufferGeometry(); tri.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); tri.setAttribute('normal', new T.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); tri.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2)); tri.setAttribute('color', new T.Float32BufferAttribute(new Array(12).fill(1), 4)); const h = new T.Group(); h.position.set(X, 1, 0); h.scale.setScalar(.001); h.visible = false;
-    for (const m of [...Object.values(kinds(px)), paintMat(0xffffff, { fade: { uGB: { value: new T.Color() }, uFade: { value: 0 } } }), pane(0, .5), std(0, { metalness: .2, ...D2 }), plates()]) { m.envMap = gfx.cubeTex; const o = new T.Mesh(tri, m); o.receiveShadow = true; h.add(o); } h.add(new T.Sprite(flare(0xffffff)), new T.Mesh(new T.PlaneGeometry(1, 1), blobM)); scene.add(h); }
+    for (const m of [...Object.values(kinds(px)), paintMat(0xffffff, { fade: { uGB: { value: new T.Color() }, uFade: { value: 0 } } }), pane(0, .5), std(0, { metalness: .2, ...D2 }), plates()]) { const o = new T.Mesh(tri, m); o.receiveShadow = true; h.add(o); } h.add(new T.Sprite(flare(0xffffff)), new T.Mesh(new T.PlaneGeometry(1, 1), blobM)); scene.add(h); }
 
   /* ---- where every car stands ---- */
   let cur = by.porsche, loading = null, onLoad = () => {}; const ready = e => !!e.c;

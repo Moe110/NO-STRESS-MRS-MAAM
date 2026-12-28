@@ -14,7 +14,7 @@ void main(){ vec2 e = asp / ${N}.; vec4 c = texture2D( t, vUv );   // r = height
   for ( int i = 0; i < 6; i ++ ) { if ( i >= n ) break; vec2 q = ( vUv - d[i].xy ) / asp; c.r += d[i].w * exp( - dot( q, q ) / ( d[i].z * d[i].z ) ); }
   if ( round > .5 && length( vUv - .5 ) > .495 ) c = vec4( 0. );
   gl_FragColor = vec4( clamp( c.rg, - 1., 1. ), 0., 1. ); }`, { precision: 'highp' });
-const reflRT = new T.WebGLRenderTarget(QUAL.lite ? 320 : 640, QUAL.lite ? 200 : 400, { type: T.HalfFloatType, samples: QUAL.lite ? 0 : 2 }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
+const reflRT = new T.WebGLRenderTarget(QUAL.lite ? 320 : 640, QUAL.lite ? 200 : 400, { type: T.HalfFloatType }), rcam = new T.PerspectiveCamera(), texM = new T.Matrix4();
 let active = null; const queue = [];
 
 export function addWater(o) { // {x,z,y,w,d,round,color,jets}
@@ -45,6 +45,7 @@ gfx.preRender = dt => {
   if (!active || !FX.water) { queue.length = 0; return; }
   if (gfx.t - lastJet > .12) { lastJet = gfx.t; if (active.jets) for (const j of active.jets) queue.push([j[0] + (Math.random() - .5) * .5, j[1] + (Math.random() - .5) * .5, .1, .13]); if (Math.random() < .09) queue.push([active.x + (Math.random() - .5) * active.w * .8, active.z + (Math.random() - .5) * active.d * .8, .22, .14]); }
   const u = simM.uniforms, S = Math.max(active.w, active.d); u.asp.value.set(1, active.w / active.d); u.round.value = active.round ? 1 : 0;
+  pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (gfx.indoor || active.pos.distanceTo(camera.position) - active.r > 34 || !fr.intersectsSphere(sph)) { queue.length = Math.min(queue.length, 12); return; } // nobody can see these ripples
   acc = Math.min(acc + dt, .05); let inj = true;
   while (acc > 1 / 60) { acc -= 1 / 60; const d = inj ? queue.splice(0, 6) : []; inj = false; u.n.value = d.length; d.forEach((p, i) => drops[i].set((p[0] - active.x) / active.w + .5, .5 - (p[1] - active.z) / active.d, p[3] / active.w, p[2])); u.t.value = a.texture; pass(simM, b); [a, b] = [b, a]; }
   active.m.uniforms.sim.value = a.texture;
@@ -66,7 +67,7 @@ export function mirror(y, target, tm, far = 400, box) { box ? rcam.layers.disabl
 }
 gfx.postRender = () => { // mirror the scene for next frame
   if (!active || !FX.water || !FX.reflections) { if (active) active.m.uniforms.ro.value = 0; return; }
-  const y = active.pos.y; pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph) || active.pos.distanceTo(camera.position) > 70) return;
-  if (active === shownIn && odd++ % (QUAL.lite ? 6 : gfx.lazy ? 4 : 2)) return; shownIn = active;
+  const y = active.pos.y; if (active.pos.distanceTo(camera.position) - active.r > 30) { active.m.uniforms.ro.value = 0; return; } /* from further away the sky colour does */ pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm); sph.set(active.pos, active.r); if (camera.position.y <= y || !fr.intersectsSphere(sph)) return;
+  if (active === shownIn && odd++ % (QUAL.lite ? 6 : gfx.lazy ? 6 : 4)) return; shownIn = active;
   mirror(y, reflRT, texM, 400, [active.x - active.w / 2, active.z - active.d / 2, active.x + active.w / 2, active.z + active.d / 2]); active.m.uniforms.ro.value = 1;
 };

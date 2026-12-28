@@ -232,13 +232,13 @@ const PLAIN = leaf => LITE(leaf).replace(/RE_Direct\( directLight[^;]*;/, /* gls
 const MICRO_LITE = () => MICRO.replace(/if \( indoors\( gWP \) \) \{[\s\S]*?\n  \}\n/, '');
 export function register(mat, ext = {}) {
   if (registered.has(mat)) return mat;
-  registered.add(mat); mat.forceSinglePass = true; // glass seen from both sides would otherwise rebuild its settings twice a frame
+  registered.add(mat); mat._cards = !!(ext.leaf || ext.fur); mat.forceSinglePass = true; // glass seen from both sides would otherwise rebuild its settings twice a frame
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, U);
     let f = shader.fragmentShader;
     // cards (fur, feathers, hair) are lit with the normal of the body underneath, whichever side is seen
     if (ext.fur || ext.human?.kind === 'hair') f = f.replace('#include <normal_fragment_begin>', T3.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
-    const plain = QUAL.lite && !mat.isMeshPhysicalMaterial && !ext.flake && (!ext.human || ext.human.kind === 'npc');
+    const plain = QUAL.lite && !mat.isMeshPhysicalMaterial && (!ext.human || ext.human.kind === 'npc');
     if (ext.human && !plain) f = humanPatch(f, shader, ext.human);
     f = f.replace('#include <common>', '#include <common>\n' + WORLD).replace('#include <clipping_planes_fragment>', START(ext)).replace('#include <lights_fragment_end>', QUAL.lite ? GI(ext.planar).split('#ifdef USE_ENVMAP').join('#if 1').replace('#include <lights_fragment_end>', LITE_END) : GI(ext.planar));
     if (!ext.human && !ext.pom && !ext.leaf && !ext.fur) f = f.replace('#include <roughnessmap_fragment>', QUAL.lite ? MICRO_LITE() : MICRO);
@@ -389,7 +389,7 @@ function forgedPatch(f, shader) {
   return f;
 }
 
-/* ---- metallic flake under clearcoat ---- */
+/* ---- metallic flake in the car paint: single bright grains, the mirror itself stays smooth ---- */
 function flakePatch(f, shader, o) {
   shader.uniforms.flakeScale = { value: o.scale || 950 };
   shader.vertexShader = shader.vertexShader
@@ -401,7 +401,6 @@ function flakePatch(f, shader, o) {
   float gFlake = 0.0;`);
   if (o.fade) { Object.assign(shader.uniforms, o.fade); f = f.replace('uniform float flakeScale, uFlake;', 'uniform float flakeScale, uFlake, uFade; uniform vec3 uGB;').replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
   { float gy = vFlakeP.y + 0.05 * sin( vFlakeP.z * 1.4 + 0.6 ); diffuseColor.rgb = mix( diffuseColor.rgb, uGB, uFade * smoothstep( 0.42, 0.8, gy ) ); } // colour at the sills, black at the shoulders`); }
-  // only the base layer is disturbed; clearcoatNormal is computed separately and stays mirror smooth
   f = f.replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
   {
     vec3 fp = vFlakeP * flakeScale; float px = max( length( dFdx( fp ) ), length( dFdy( fp ) ) );
@@ -409,7 +408,6 @@ function flakePatch(f, shader, o) {
       float s = o == 0 ? 1.0 : 0.37; vec3 h = fHash( floor( fp * s ) + float( o ) * 17.0 );
       float vis = uFlake * smoothstep( 2.4, 0.5, px * s );
       float on = step( 0.45, h.z );
-      normal = normalize( normal + ( h - 0.5 ) * vec3( 1.0, 1.0, 0.6 ) * 0.3 * vis * on );
       gFlake += vis * on * step( 0.955, fract( h.x * 7.0 + h.y * 3.0 ) );
     }
   }`);
@@ -445,6 +443,9 @@ export function scanMat(name, size, depth, o = {}) {
   if (o.flat || QUAL.low) { m.normalScale.setScalar(o.normal ?? 1); return register(m, { hole: o.hole, wall: o.wall, planar: o.planar }); }
   return register(m, { hole: o.hole, pom: { map: scanTex(name + '_disp'), depth, perMetre: 1 / size, macro: o.macro } });
 }
+// glossy car paint without a second clearcoat layer: smooth metal that mirrors the sky map made at the start (or the garage). finish: 0 metallic, 1 chrome-like, 2 solid gloss, 3 matte
+export function finish(m, fin = 0) { m.metalness = [.72, .92, .08, .1][fin]; m.roughness = [.12, .08, .05, .62][fin]; }
 export function paintMat(color, o = {}) {
-  return register(new T3.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.02 }), { flake: { fade: o.fade } });
+  const m = new T3.MeshStandardMaterial({ color }); finish(m);
+  return register(m, { flake: { fade: o.fade } });
 }

@@ -54,7 +54,7 @@ const probe = () => { // refresh one face per frame after entering a room
 /* ---------- planar reflections: polished floors indoors and the terrace pool, every other frame, blurred by roughness through the mips ---------- */
 const frt = new T.WebGLRenderTarget(QUAL.lite ? 320 : 640, QUAL.lite ? 180 : 360, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter }); let odd = 0;
 gfx.probe = () => {
-  probe(); const pool = !stamp && gfx.pool?.visible, y = pool ? POOL.y : U.uFloorY.value, on = (pool || cur && stamp) && FX.reflections && camera.position.y - y < 9 && camera.position.y > y; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (QUAL.lite ? 6 : gfx.lazy ? 4 : 2) && U.uPlanarOn.value) return;
+  probe(); const pool = !stamp && gfx.pool?.visible && Math.hypot(camera.position.x - Math.max(POOL.x0, Math.min(POOL.x1, camera.position.x)), camera.position.z - POOL.cz) < 26, y = pool ? POOL.y : U.uFloorY.value, on = (pool || cur && stamp) && FX.reflections && camera.position.y - y < 9 && camera.position.y > y; if (!on) { U.uPlanarOn.value = 0; return; } if (odd++ % (QUAL.lite ? 6 : gfx.lazy ? 4 : 3) && U.uPlanarOn.value) return;
   const cut = U.uCut.value.w; U.uCut.value.w = 0; U.uPlanarOn.value = 0; U.uPlanar.value = null; mirror(y, frt, U.uPlanarM.value, pool ? 160 : 60, pool ? [POOL.x0, POOL.z0, POOL.x1, POOL.z1] : undefined); U.uPlanar.value = frt.texture; U.uPlanarOn.value = 1; U.uCut.value.w = cut;
 };
 

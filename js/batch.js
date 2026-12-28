@@ -2,8 +2,9 @@
 // Nothing changes in the picture. Every part keeps its own object in the scene, so hiding, distance and size rules, shadows and mirrors work as before,
 // and a part that moves or changes (a door, a scooter, new clothes) goes back to being drawn by itself.
 import * as T from 'three';
+import { look, hidden, level } from './lod.js';
 
-const MAX = 4000, groups = [], M4 = new T.Matrix4(), N3 = new T.Matrix3(), v = new T.Vector3(), S = new T.Sphere(), F = new T.Frustum(), PV = new T.Matrix4(), no = () => false, E = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14];
+const MAX = 4000, groups = [], M4 = new T.Matrix4(), N3 = new T.Matrix3(), v = new T.Vector3(), S = new T.Sphere(), no = () => false, E = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14];
 let root = null, eye = null, gl = null, ext = null, R = null; export const batch = { on: true, groups };
 
 const shown = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o === root) return true; } return false; };
@@ -47,10 +48,10 @@ function join(l) {
 
 // which parts this camera can see, joined into as few ranges as possible
 function pick(q, cam, shadow) {
-  const mask = shadow ? eye.layers.mask : cam.layers.mask, P = F.setFromProjectionMatrix(PV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).planes; let n = 0, end = -1;
-  for (const p of q.parts) { const o = p.o; if (!(o.layers.mask & mask) || shadow && !o.castShadow || !shown(o)) continue;
-    if (o.frustumCulled) { let out = false; for (let i = 0; i < 6 && !out; i++) { const a = P[i], b = a.normal; out = b.x * p.x + b.y * p.y + b.z * p.z + a.constant < -p.r; } if (out) continue; }
-    if (p.start === end) q.counts[n - 1] += p.n; else { q.starts[n] = p.start; q.counts[n++] = p.n; } end = p.start + p.n * 4; }
+  const mask = shadow ? eye.layers.mask : cam.layers.mask, w = look(cam, shadow); let n = 0, end = -1;
+  for (const p of q.parts) { const o = p.o; if (!(o.layers.mask & mask) || shadow && !o.castShadow || !shown(o) || o.frustumCulled && hidden(w, p.x, p.y, p.z, p.r)) continue;
+    let s = p.start, c = p.n; if (p.lv) { const l = level(w, p.lv, p.x, p.y, p.z, p.r, 1); s = l.s * 4; c = l.n; }
+    if (s === end) q.counts[n - 1] += c; else { q.starts[n] = s; q.counts[n++] = c; } end = s + c * 4; }
   return n;
 }
 
